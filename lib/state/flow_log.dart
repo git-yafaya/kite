@@ -1,6 +1,6 @@
-// 流量去向: 把内核不断给出的活动连接按网址和去向合并, 连接结束后仍然保留.
+// 流量去向: 按网址和实际去向累计本次查看期间的字节数。
 import '../config/singbox_config.dart';
-import '../core/clash_api.dart';
+import '../core/vpn_channel.dart';
 
 /// 走直连的原因.
 enum DirectReason { mode, siteRule, lan, china }
@@ -14,44 +14,27 @@ typedef SiteFlow = ({
 });
 
 class FlowLog {
-  /// 每条活动连接上次读到的字节数.
-  var _seen = <String, int>{};
-  final _flows = <SiteFlow>[];
+  final _flows = <(String, String?, DirectReason?), SiteFlow>{};
 
   /// 新的排在最前, 已有的只更新流量, 不挪位置.
-  List<SiteFlow> get flows => List.unmodifiable(_flows);
-
-  void update(List<Connection> connections) {
-    final seen = <String, int>{};
-    for (final connection in connections) {
-      seen[connection.id] = connection.bytes;
-      final added = connection.bytes - (_seen[connection.id] ?? 0);
-      final isDirect = connection.outbound == directTag;
-      final nodeId = isDirect ? null : connection.outbound;
-      final direct = isDirect ? _directReason(connection.rule) : null;
-      final index = _flows.indexWhere(
-        (flow) =>
-            flow.site == connection.site &&
-            flow.nodeId == nodeId &&
-            flow.direct == direct,
-      );
-      final flow = (
-        site: connection.site,
+  List<SiteFlow> update(List<FlowDelta> changes) {
+    for (final change in changes) {
+      final isDirect = change.outbound == directTag;
+      final nodeId = isDirect ? null : change.outbound;
+      final direct = isDirect ? _directReason(change.rule) : null;
+      final key = (change.site, nodeId, direct);
+      _flows[key] = (
+        site: change.site,
         nodeId: nodeId,
         direct: direct,
-        bytes: added + (index < 0 ? 0 : _flows[index].bytes),
+        bytes: change.bytes + (_flows[key]?.bytes ?? 0),
       );
-      if (index < 0) {
-        _flows.insert(0, flow);
-      } else {
-        _flows[index] = flow;
-      }
     }
-    _seen = seen;
+    return List.unmodifiable(_flows.values.toList().reversed);
   }
 }
 
-/// [rule] 是内核对命中规则的描述, 形如 `rule_set=[geosite-cn geoip-cn] => route(direct)`.
+/// [rule] 是内核对命中规则的描述, 形如 `rule_set=[geosite-cn geoip-cn]`.
 DirectReason _directReason(String rule) {
   if (rule.contains('domain_suffix=') || rule.contains('ip_cidr=')) {
     return DirectReason.siteRule;

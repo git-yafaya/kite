@@ -7,6 +7,9 @@ sealed class VpnEvent {}
 
 typedef Traffic = ({int up, int down});
 
+/// 订阅期间同一去向新增的上行和下行字节，含连接关闭时的最后一段。
+typedef FlowDelta = ({String site, String outbound, String rule, int bytes});
+
 /// 服务统一统计通过代理节点的 TUN 流量，重开界面时也发送当前累计值。
 final class TrafficSample implements VpnEvent {
   const TrafficSample(this.speed, this.total);
@@ -26,6 +29,20 @@ final class AutoSelection implements VpnEvent {
 class VpnChannel {
   static const _method = MethodChannel('kite/vpn');
   static const _status = EventChannel('kite/vpn/status');
+  static const _flows = EventChannel('kite/vpn/flows');
+
+  /// 只在查看流量去向时订阅，取消后原生端丢弃本次记录。
+  Stream<List<FlowDelta>> flows() => _flows.receiveBroadcastStream().map(
+    (batch) => [
+      for (final item in batch as List)
+        (
+          site: item['site'] as String,
+          outbound: item['outbound'] as String,
+          rule: item['rule'] as String,
+          bytes: item['bytes'] as int,
+        ),
+    ],
+  );
 
   /// [nodeNames] 是节点 id 到名称, 通知和控制中心开关显示用.
   /// 用户拒绝授权或内核启动失败时抛 PlatformException.

@@ -323,18 +323,7 @@ class AppState extends ChangeNotifier {
   /// 从订阅时起的流量去向, 每秒更新, 只有连接后才能读.
   Stream<List<SiteFlow>> flows() {
     final log = FlowLog();
-    var reads = 0;
-    // 读得勤才不漏短连接, 界面每秒更新一次就够.
-    return _api
-        .connections()
-        .map((connections) {
-          log.update([
-            for (final connection in connections)
-              if (connection.inbound != exitProxyTag) connection,
-          ]);
-          return log.flows;
-        })
-        .where((_) => reads++ % 5 == 0);
+    return _vpn.flows().map(log.update);
   }
 
   Future<void> setMode(RouteMode mode) async {

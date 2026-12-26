@@ -553,6 +553,49 @@ void main() {
     expect(reopened.traffic.value.history, isEmpty);
   });
 
+  test('只在查看流量去向时订阅事件，退出再看不带入已结束的流量', () async {
+    var opened = 0, closed = 0;
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/flows'),
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          opened++;
+          sink.success([
+            {
+              'site': 'short.example',
+              'outbound': 'n1',
+              'rule': '',
+              'bytes': 90,
+            },
+          ]);
+          sink.success([
+            {
+              'site': 'short.example',
+              'outbound': 'n1',
+              'rule': 'clash_mode=Global',
+              'bytes': 35,
+            },
+          ]);
+        },
+        onCancel: (_) => closed++,
+      ),
+    );
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await pumpEventQueue();
+    statusSink.success('started');
+    await pumpEventQueue();
+    expect(opened, 0);
+    for (var i = 1; i <= 2; i++) {
+      final batches = await state.flows().take(2).toList();
+      expect(batches.first.single.bytes, 90);
+      expect(batches.last.single.bytes, 125);
+      expect(batches.last.single.nodeId, 'n1');
+      await pumpEventQueue();
+      expect((opened, closed), (i, i));
+    }
+  });
+
   test('清空应用数据后没有开机偏好，启动时仍要关闭系统里的开机接收器', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);

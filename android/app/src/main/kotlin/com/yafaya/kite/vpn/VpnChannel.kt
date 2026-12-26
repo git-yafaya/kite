@@ -25,6 +25,8 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
 
     private lateinit var methodChannel: MethodChannel
     private lateinit var statusChannel: EventChannel
+    private lateinit var flowChannel: EventChannel
+    private val flows = FlowChannel()
     private var binding: ActivityPluginBinding? = null
     private var statusListener: ((VpnStatus) -> Unit)? = null
     private var autoListener: ((String?) -> Unit)? = null
@@ -36,10 +38,13 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         methodChannel = MethodChannel(engine.binaryMessenger, "kite/vpn").apply { setMethodCallHandler(this@VpnChannel) }
         statusChannel = EventChannel(engine.binaryMessenger, "kite/vpn/status").apply { setStreamHandler(this@VpnChannel) }
+        flowChannel = EventChannel(engine.binaryMessenger, "kite/vpn/flows").apply { setStreamHandler(flows) }
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         stopListening()
+        flows.onCancel(null)
+        flowChannel.setStreamHandler(null)
         methodChannel.setMethodCallHandler(null)
         statusChannel.setStreamHandler(null)
         // 界面没了, 不会再有人来关
