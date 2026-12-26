@@ -90,6 +90,8 @@ Map<String, dynamic> buildConfig({
         // 保留 IPv6 地址, 让 IPv6 流量也进 tun, 不从系统网络泄漏.
         'address': ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
         'auto_route': true,
+        // 默认的 mixed 会在 VPN 网卡上监听 TCP, 安卓建立 VPN 时偶尔把它清掉, 表现为已连接却打不开网页
+        'stack': 'gvisor',
         if (appScope == AppScope.include)
           'include_package': [_ownPackage, ...scopedApps],
         if (appScope == AppScope.exclude) 'exclude_package': [...scopedApps],

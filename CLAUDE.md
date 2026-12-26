@@ -40,6 +40,7 @@
 - `JAVA_HOME` 指向 Homebrew 的 openjdk@17, 只在构建时设置, 不改系统默认 Java.
 - Android SDK 在 `~/Library/Android/sdk`, 用 `sdkmanager` 管理.
 - 只编 arm64: `flutter build apk --target-platform android-arm64`. 本机没装 Rosetta, Flutter 的 32 位 gen_snapshot 只有 x64 版, 不指定会卡住; 真机和 Apple Silicon 上的模拟器都是 arm64.
+- 正式包用 `android/key.properties` 和 `android/app/kite-release.jks` 签名, 两者都不提交, 不要重新生成或删除. 调试包用的是调试签名, 两种包不能互相覆盖安装.
 - 不要跑 `flutter doctor`: 同样会卡在 x64 的 gen_snapshot 上.
 - minSdk 31: 默认网络监听用 `registerBestMatchingNetworkCallback`, 需要 Android 12.
 
