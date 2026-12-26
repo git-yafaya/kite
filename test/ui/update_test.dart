@@ -118,7 +118,7 @@ void main() {
     github.responses.add(next.future);
     await tester.tap(find.text('检查更新'));
     await tester.pump();
-    expect(find.text('正在检查'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     next.complete(_Response(200, '{"tag_name":"v0.2.0"}'));
     await tester.pumpAndSettle();
     expect(find.text('0.2.0'), findsOneWidget);

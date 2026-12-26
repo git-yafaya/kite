@@ -83,34 +83,33 @@ class _UpdateRowState extends State<_UpdateRow> {
   @override
   Widget build(BuildContext context) {
     final release = widget.state.availableUpdate;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       title: Text(
-        _checking
-            ? '正在检查'
-            : release == null
-            ? '检查更新'
-            : '查看新版本',
+        release == null ? '检查更新' : '查看新版本',
+        style: const TextStyle(fontSize: 15),
       ),
-      subtitle: _message == null ? null : Text(_message!),
+      // 结果和版本号都放在右边, 检查前后行高不变.
       trailing: _checking
           ? const SizedBox.square(
               dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                semanticsLabel: '正在检查',
+              ),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (release != null) ...[
-                  Text(release.version),
-                  const SizedBox(width: 8),
-                ],
-                Icon(
-                  release == null
-                      ? Icons.chevron_right_rounded
-                      : Icons.open_in_new_rounded,
-                  size: 20,
+                Text(
+                  release?.version ?? _message ?? '',
+                  style: TextStyle(fontSize: 15, color: muted),
                 ),
+                if (release != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.open_in_new_rounded, size: 18, color: muted),
+                ],
               ],
             ),
       onTap: _checking

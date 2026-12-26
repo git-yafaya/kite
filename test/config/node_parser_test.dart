@@ -135,6 +135,26 @@ void main() {
       expect(nodes.single.name, 'x.com');
     });
 
+    test('JSON 写错时用中文指出行号, 导入和编辑一致', () {
+      for (final parse in [parseNodes, parseOutbound]) {
+        for (final (text, line) in [
+          ('{\n  "type": "vless",\nx  "server": "a"\n}', 3),
+          ('{\n  "type": "vless"', 2),
+        ]) {
+          expect(
+            () => parse(text),
+            throwsA(
+              isA<FormatException>().having(
+                (error) => error.message,
+                'message',
+                'JSON 格式有误，请检查第 $line 行',
+              ),
+            ),
+          );
+        }
+      }
+    });
+
     test('导入和 JSON 编辑共用端口、混淆校验，保留原始 TLS 字段', () {
       for (final fields in [
         '"server_port":0',

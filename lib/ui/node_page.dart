@@ -156,7 +156,7 @@ class _NodePageState extends State<NodePage> {
             if (_isHysteria2)
               ..._hysteria2Fields()
             else ...[
-              CardGroup(children: [_Field('JSON', _json, maxLines: null)]),
+              CardGroup(children: [_Field('JSON', _json, code: true)]),
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
@@ -252,14 +252,16 @@ class _Field extends StatelessWidget {
     this.controller, {
     this.hint,
     this.keyboardType,
-    this.maxLines = 1,
+    this.code = false,
   });
 
   final String label;
   final TextEditingController controller;
   final String? hint;
   final TextInputType? keyboardType;
-  final int? maxLines;
+
+  /// 多行等宽, 用来写 JSON.
+  final bool code;
 
   @override
   Widget build(BuildContext context) {
@@ -267,7 +269,10 @@ class _Field extends StatelessWidget {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
-      maxLines: maxLines,
+      maxLines: code ? null : 1,
+      style: code
+          ? const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.6)
+          : null,
       autocorrect: false,
       enableSuggestions: false,
       decoration: InputDecoration(
@@ -278,7 +283,12 @@ class _Field extends StatelessWidget {
         contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         fillColor: WidgetStateColor.resolveWith(
           (states) => states.contains(WidgetState.focused)
-              ? colors.surfaceContainerHigh
+              // 只加深一点: 整张卡只有一个输入框时, 太深会和页面底色糊在一起.
+              ? Color.lerp(
+                  colors.surfaceContainer,
+                  colors.surfaceContainerHigh,
+                  0.4,
+                )!
               : colors.surfaceContainer,
         ),
         border: InputBorder.none,

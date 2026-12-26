@@ -19,7 +19,17 @@ List<Node> parseNodes(String input) {
 }
 
 /// 编辑单个出站时沿用节点的 ID 和名称，不把粘贴的 tag 写回出站。
-Map<String, dynamic> parseOutbound(String text) => _outbound(jsonDecode(text));
+Map<String, dynamic> parseOutbound(String text) => _outbound(_decode(text));
+
+/// 系统的报错是英文且不带行号, 换成能直接照着改的说法.
+Object? _decode(String text) {
+  try {
+    return jsonDecode(text);
+  } on FormatException catch (error) {
+    final line = '\n'.allMatches(text.substring(0, error.offset)).length + 1;
+    throw FormatException('JSON 格式有误，请检查第 $line 行');
+  }
+}
 
 Map<String, dynamic> _outbound(Object? entry) {
   if (entry is! Map<String, dynamic> || entry['type'] is! String) {
@@ -36,7 +46,7 @@ Map<String, dynamic> _outbound(Object? entry) {
 
 /// 接受单个出站, 出站数组, 或带 outbounds 的完整配置.
 List<Node> _parseJson(String text) {
-  final Object? json = jsonDecode(text);
+  final json = _decode(text);
   final Object? entries = switch (json) {
     {'outbounds': final Object? outbounds} when !json.containsKey('type') =>
       outbounds,
