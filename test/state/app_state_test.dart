@@ -13,6 +13,7 @@ void main() {
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
   final calls = <MethodCall>[];
+  Iterable<MethodCall> starts() => calls.where((c) => c.method == 'start');
   late MockStreamHandlerEventSink statusSink;
 
   // 测试绑定默认拦截网络请求, 这里要连本机的假 clash_api.
@@ -120,6 +121,39 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('分应用: 重新加载后保留, 连接中只在真的有变化时重载', () async {
+    // started 之后会访问 clash_api, 这里给一个只会空回应的假服务.
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    server.listen((request) async {
+      if (request.uri.path == '/proxies/auto') {
+        request.response.write('{"now":"x"}');
+      }
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    await state.setAppScope(AppScope.include, {'a'});
+    expect(starts(), isEmpty);
+
+    statusSink.success('started');
+    await pumpEventQueue();
+    await state.setAppScope(AppScope.include, {'a'});
+    expect(starts(), isEmpty);
+    await state.setAppScope(AppScope.include, {'a', 'b'});
+    final config = jsonDecode(starts().single.arguments as String) as Map;
+    expect(config['inbounds'].single['include_package'], contains('b'));
+    await state.setAppScope(AppScope.all, {'a', 'b'});
+    await state.setAppScope(AppScope.all, {'a'});
+    expect(starts(), hasLength(2));
+
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.appScope, AppScope.all);
+    expect(reloaded.scopedApps, {'a'});
+  });
+
   test('连接时把完整配置交给内核', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');
@@ -130,7 +164,7 @@ void main() {
     expect(config['inbounds'].single['type'], 'tun');
   });
 
-  test('未连接时改节点, 磁贴用的配置跟着更新, 删光后清除', () async {
+  test('未连接时改节点或分应用名单, 磁贴用的配置跟着更新, 删光后清除', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');
     final id = state.nodes.single.id;
@@ -140,6 +174,12 @@ void main() {
       (config['outbounds'] as List).map((out) => out['tag']),
       contains(id),
     );
+
+    calls.clear();
+    await state.setAppScope(AppScope.include, {'app.a'});
+    expect(calls.single.method, 'saveConfig');
+    final scoped = jsonDecode(calls.single.arguments as String) as Map;
+    expect(scoped['inbounds'].single['include_package'], contains('app.a'));
 
     calls.clear();
     await state.removeNode(id);

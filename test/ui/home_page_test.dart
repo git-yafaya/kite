@@ -16,7 +16,9 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       const MethodChannel('kite/vpn'),
-      (_) async => throw PlatformException(code: 'denied', message: '未授权'),
+      (call) async => call.method == 'start'
+          ? throw PlatformException(code: 'denied', message: '未授权')
+          : null,
     );
     messenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),

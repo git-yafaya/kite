@@ -145,6 +145,10 @@ ThemeData _buildTheme({
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
+    checkboxTheme: const CheckboxThemeData(
+      shape: CircleBorder(),
+      overlayColor: WidgetStatePropertyAll(Colors.transparent),
+    ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: ink,

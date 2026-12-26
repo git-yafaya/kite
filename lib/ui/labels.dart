@@ -27,6 +27,12 @@ String? delayLabel(AppState state, String? id) {
   return delay == null ? '超时' : '$delay ms';
 }
 
+String appScopeLabel(AppState state) => switch (state.appScope) {
+  AppScope.all => '全部应用',
+  AppScope.include => '仅 ${state.scopedApps.length} 个',
+  AppScope.exclude => '排除 ${state.scopedApps.length} 个',
+};
+
 bool delayTimedOut(AppState state, String? id) =>
     state.delays.containsKey(id) && state.delays[id] == null;
 

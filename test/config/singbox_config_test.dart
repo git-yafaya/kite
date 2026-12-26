@@ -41,4 +41,25 @@ void main() {
       expect(modes, lessThan(ruleSet));
     }
   });
+
+  test('分应用: 仅选中时始终带上 Kite, 名单为空也不会变成全部走代理', () {
+    Map<String, dynamic> tun(AppScope scope, Set<String> apps) => buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      appScope: scope,
+      scopedApps: apps,
+    )['inbounds'][0];
+
+    final all = tun(AppScope.all, {'a'});
+    expect(all.containsKey('include_package'), isFalse);
+    expect(all.containsKey('exclude_package'), isFalse);
+    expect(tun(AppScope.include, {'a'})['include_package'], [
+      'com.yafaya.kite',
+      'a',
+    ]);
+    expect(tun(AppScope.include, {})['include_package'], ['com.yafaya.kite']);
+    expect(tun(AppScope.exclude, {'a'})['exclude_package'], ['a']);
+  });
 }

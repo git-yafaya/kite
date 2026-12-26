@@ -9,6 +9,7 @@ class SlidingSelector<T> extends StatelessWidget {
     required this.options,
     required this.value,
     required this.onChanged,
+    this.color,
   });
 
   static const _height = 48.0;
@@ -18,6 +19,9 @@ class SlidingSelector<T> extends StatelessWidget {
   final T value;
   final ValueChanged<T> onChanged;
 
+  /// 底槽颜色, 默认是放在卡片里用的页面色.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -26,7 +30,7 @@ class SlidingSelector<T> extends StatelessWidget {
       height: _height,
       padding: const EdgeInsets.all(_inset),
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: color ?? colors.surface,
         borderRadius: BorderRadius.circular(_height / 2),
       ),
       child: Stack(
