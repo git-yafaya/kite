@@ -65,6 +65,12 @@ class ClashApi {
       _jsonLines('/traffic')
           .map((json) => (up: json['up'] as int, down: json['down'] as int));
 
+  /// 内核启动或重载以来的总流量, 单位为字节.
+  Future<Traffic> trafficTotal() async {
+    final json = await _requestJson('/connections');
+    return (up: json['uploadTotal'] as int, down: json['downloadTotal'] as int);
+  }
+
   /// 每秒五份当前活动连接, 已经结束的不在内. 断开 VPN 时正常结束.
   Stream<List<Connection>> connections() async* {
     try {

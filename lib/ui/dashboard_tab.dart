@@ -68,7 +68,10 @@ class DashboardTab extends StatelessWidget {
         AnimatedSwitcher(
           duration: motionDuration(context),
           child: started
-              ? SpeedCard(history: state.trafficHistory)
+              ? SpeedCard(
+                  history: state.trafficHistory,
+                  total: state.trafficTotal,
+                )
               : const SizedBox.shrink(),
         ),
       ],

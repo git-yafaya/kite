@@ -16,6 +16,10 @@ void main() {
       const MethodChannel('kite/vpn'),
       (_) async => {'app': '1.2.3', 'core': '1.14.11'},
     );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/system'),
+      (call) async => call.method == 'addTile' ? 'exists' : null,
+    );
     messenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),
       MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
@@ -35,6 +39,19 @@ void main() {
     await tester.tap(find.text('深色'));
     expect(state.appearance.value, Appearance.dark);
 
+    await tester.tap(find.text('通用'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从最近任务中隐藏'));
+    await tester.pump();
+    expect(state.hiddenFromRecents, isTrue);
+    await tester.tap(find.text('添加控制中心开关'));
+    await tester.pumpAndSettle();
+    expect(find.text('控制中心里已有 Kite 开关'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('关于'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('关于'));
     await tester.pumpAndSettle();
     expect(find.text('1.2.3'), findsOneWidget);

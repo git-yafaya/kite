@@ -1,4 +1,4 @@
-// 快捷设置磁贴: 显示 VPN 状态, 点按启停. 用保存下来的配置启动, 不需要打开界面.
+// 快捷设置磁贴: 显示 VPN 状态和当前节点, 点按启停. 用保存下来的配置启动, 不需要打开界面.
 package com.yafaya.kite.vpn
 
 import android.annotation.SuppressLint
@@ -16,9 +16,13 @@ class VpnTileService : TileService() {
     override fun onStartListening() {
         render(VpnState.status)
         VpnState.addListener(statusListener)
+        VpnState.onNodeChange = { render(VpnState.status) }
     }
 
-    override fun onStopListening() = VpnState.removeListener(statusListener)
+    override fun onStopListening() {
+        VpnState.removeListener(statusListener)
+        VpnState.onNodeChange = null
+    }
 
     override fun onClick() {
         when (VpnState.status) {
@@ -44,7 +48,7 @@ class VpnTileService : TileService() {
             VpnStatus.starting -> "正在连接"
             VpnStatus.stopping -> "正在断开"
             VpnStatus.stopped -> VpnState.lastError?.let { "连接失败" }
-            VpnStatus.started -> null
+            VpnStatus.started -> VpnState.node
         }
         qsTile.updateTile()
     }

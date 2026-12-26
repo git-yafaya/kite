@@ -37,6 +37,9 @@ void main() {
           logs = request.response..bufferOutput = false;
           return;
         }
+        if (request.uri.path == '/connections') {
+          request.response.write('{"uploadTotal":0,"downloadTotal":0}');
+        }
         if (request.uri.path == '/proxies/auto') {
           request.response.write('{"now":"x"}');
         }

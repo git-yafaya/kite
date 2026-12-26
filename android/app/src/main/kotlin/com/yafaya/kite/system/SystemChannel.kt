@@ -1,0 +1,69 @@
+// 平台通道的 Kotlin 侧: kite/system 负责开机自动连接, 从最近任务隐藏, 添加控制中心开关. 约定见 lib/core/system_channel.dart.
+package com.yafaya.kite.system
+
+import android.app.ActivityManager
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.os.Build
+import com.yafaya.kite.R
+import com.yafaya.kite.vpn.BootReceiver
+import com.yafaya.kite.vpn.VpnTileService
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
+    private lateinit var context: Context
+    private lateinit var channel: MethodChannel
+
+    override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        context = engine.applicationContext
+        channel = MethodChannel(engine.binaryMessenger, "kite/system").apply { setMethodCallHandler(this@SystemChannel) }
+    }
+
+    override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) = channel.setMethodCallHandler(null)
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "setConnectOnBoot" -> {
+                setConnectOnBoot(call.arguments as Boolean)
+                result.success(null)
+            }
+            "setHiddenFromRecents" -> {
+                context.getSystemService(ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(call.arguments as Boolean) }
+                result.success(null)
+            }
+            "addTile" -> addTile(result)
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun setConnectOnBoot(enabled: Boolean) = context.packageManager.setComponentEnabledSetting(
+        ComponentName(context, BootReceiver::class.java),
+        if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP,
+    )
+
+    /** 弹出系统的确认框. Android 12 没有这个功能, 和其他失败一样回复 unsupported. */
+    private fun addTile(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return result.success("unsupported")
+        context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(context, VpnTileService::class.java),
+            "Kite",
+            Icon.createWithResource(context, R.drawable.ic_tile),
+            context.mainExecutor,
+        ) { code ->
+            result.success(
+                when (code) {
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "added"
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "exists"
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "declined"
+                    else -> "unsupported"
+                },
+            )
+        }
+    }
+}

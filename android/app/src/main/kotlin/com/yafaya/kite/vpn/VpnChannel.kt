@@ -1,9 +1,12 @@
 // 平台通道的 Kotlin 侧: kite/vpn 启停 VPN 和测试内核, 保存配置和查询版本, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
 package com.yafaya.kite.vpn
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
+import android.os.Build
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -17,6 +20,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     PluginRegistry.ActivityResultListener {
     private companion object {
         const val REQUEST_VPN_PERMISSION = 0x4b49
+        const val REQUEST_NOTIFICATION_PERMISSION = 0x4b4a
     }
 
     private lateinit var methodChannel: MethodChannel
@@ -25,7 +29,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private var statusListener: ((VpnStatus) -> Unit)? = null
 
     // 等待用户授权时暂存的启动请求
-    private var pendingStart: Pair<String, MethodChannel.Result>? = null
+    private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         methodChannel = MethodChannel(engine.binaryMessenger, "kite/vpn").apply { setMethodCallHandler(this@VpnChannel) }
@@ -43,17 +47,20 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         val activity = binding!!.activity
         when (call.method) {
             "start" -> {
-                val config = call.arguments as String
                 val permission = VpnService.prepare(activity)
                 if (permission == null) {
-                    launch(activity, config, result)
+                    launch(activity, call, result)
                 } else {
-                    pendingStart = config to result
+                    pendingStart = call to result
                     activity.startActivityForResult(permission, REQUEST_VPN_PERMISSION)
                 }
             }
             "saveConfig" -> {
-                KiteVpnService.saveConfig(activity, call.arguments as String?)
+                KiteVpnService.saveConfig(activity, call.argument("config")!!, call.argument("nodeNames")!!)
+                result.success(null)
+            }
+            "clearConfig" -> {
+                KiteVpnService.clearConfig(activity)
                 result.success(null)
             }
             "stop" -> {
@@ -85,10 +92,10 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_VPN_PERMISSION) return false
-        val (config, result) = pendingStart!!
+        val (call, result) = pendingStart!!
         pendingStart = null
         if (resultCode == Activity.RESULT_OK) {
-            launch(binding!!.activity, config, result)
+            launch(binding!!.activity, call, result)
         } else {
             result.error("VPN_DENIED", "VPN permission denied by user", null)
         }
@@ -96,7 +103,9 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     /** 启动服务, 等状态变成 started 或 stopped 后再回复 Dart. */
-    private fun launch(activity: Activity, config: String, result: MethodChannel.Result) {
+    private fun launch(activity: Activity, call: MethodCall, result: MethodChannel.Result) {
+        // 重载时不问, 免得拒绝过的人改一次设置就被问一次. 不等回答, 拒绝了也照常连接
+        if (VpnState.status == VpnStatus.stopped) askForNotifications(activity)
         VpnState.addListener(object : (VpnStatus) -> Unit {
             override fun invoke(status: VpnStatus) {
                 when (status) {
@@ -107,7 +116,14 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 VpnState.removeListener(this)
             }
         })
-        KiteVpnService.start(activity, config)
+        KiteVpnService.start(activity, call.argument("config")!!, call.argument("nodeNames")!!)
+    }
+
+    /** 被拒绝两次后系统不会再弹. */
+    private fun askForNotifications(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATION_PERMISSION)
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {

@@ -1,6 +1,7 @@
 package com.yafaya.kite
 
 import com.yafaya.kite.apps.AppsChannel
+import com.yafaya.kite.system.SystemChannel
 import com.yafaya.kite.vpn.VpnChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -10,5 +11,6 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         flutterEngine.plugins.add(VpnChannel())
         flutterEngine.plugins.add(AppsChannel())
+        flutterEngine.plugins.add(SystemChannel())
     }
 }

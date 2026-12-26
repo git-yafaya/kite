@@ -29,7 +29,7 @@ void main() {
           );
         case '/connections':
           response.write(
-            '{"connections":['
+            '{"uploadTotal":3,"downloadTotal":4,"connections":['
             '{"id":"1","metadata":{"type":"tun/tun-in","host":"a.com",'
             '"destinationIP":"192.0.2.1"},"upload":1,"download":2,'
             '"chains":["n1","auto","proxy"],"rule":"final"},'
@@ -72,6 +72,7 @@ void main() {
 
   test('逐行解析流量', () async {
     expect(await api.traffic().toList(), [(up: 1, down: 2), (up: 3, down: 4)]);
+    expect(await api.trafficTotal(), (up: 3, down: 4));
   });
 
   test('逐行解析日志', () async {

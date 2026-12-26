@@ -19,10 +19,11 @@
 | 位置 | 职责 |
 |---|---|
 | `lib/config/` | 节点模型, `hysteria2://` 解析, sing-box 配置生成. 纯 Dart, 不依赖 Flutter 和平台, 配单元测试 |
-| `lib/core/` | 和内核通信: clash_api 客户端 (HTTP), 启停 VPN 的平台通道; 读取已安装应用的平台通道 |
+| `lib/core/` | 和内核通信: clash_api 客户端 (HTTP), 启停 VPN 的平台通道; 读取已安装应用的平台通道; 系统集成的平台通道 |
 | `lib/ui/` | 页面, 组件, 主题. 只通过状态层拿数据, 不直接调 `core/` |
 | `android/app/src/main/kotlin/.../vpn/` | VpnService, 前台通知, libbox `PlatformInterface` 实现 |
 | `android/app/src/main/kotlin/.../apps/` | 读取已安装应用的列表和图标 |
+| `android/app/src/main/kotlin/.../system/` | 系统集成: 开机启动开关, 从最近任务隐藏, 添加控制中心开关 |
 | `scripts/` | 编译 libbox, 更新分流名单 (`update_rule_sets.sh`, 发新版前运行) |
 | `design/index.html` | 界面的 HTML 稿, 单文件, 双击即可打开. 改界面先改这里, 定稿后再搬到 `lib/ui/`. 只放假数据 |
 

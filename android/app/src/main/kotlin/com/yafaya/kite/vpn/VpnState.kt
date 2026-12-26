@@ -15,6 +15,13 @@ object VpnState {
     var lastError: String? = null
         private set
 
+    /** 当前节点的显示名, 没连接或还不知道时为 null. */
+    var node: String? = null
+        private set
+
+    /** 节点名变化时通知. 只有控制中心的开关用, 和状态分开, 免得被当成状态变化. */
+    var onNodeChange: (() -> Unit)? = null
+
     private val listeners = mutableListOf<(VpnStatus) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
@@ -24,6 +31,13 @@ object VpnState {
             this.status = status
             lastError = error
             listeners.toList().forEach { it(status) }
+        }
+    }
+
+    fun postNode(node: String?) {
+        main.post {
+            this.node = node
+            onNodeChange?.invoke()
         }
     }
 

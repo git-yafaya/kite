@@ -15,6 +15,7 @@ import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
 import '../core/subscription_client.dart';
+import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
 import 'flow_log.dart';
 
@@ -22,6 +23,7 @@ export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
 export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
+export '../core/system_channel.dart' show TileResult;
 export '../core/vpn_channel.dart' show VpnStatus;
 export 'flow_log.dart' show DirectReason, SiteFlow;
 
@@ -41,7 +43,12 @@ const _scopedAppsKey = 'scoped_apps';
 const _siteRulesKey = 'site_rules';
 const _blockAdsKey = 'block_ads';
 const _appearanceKey = 'appearance';
+const _connectOnBootKey = 'connect_on_boot';
+const _connectOnLaunchKey = 'connect_on_launch';
+const _hiddenFromRecentsKey = 'hidden_from_recents';
 const _secretKey = 'clash_secret';
+
+const Traffic _noTraffic = (up: 0, down: 0);
 
 class AppState extends ChangeNotifier {
   AppState._(this._prefs, this._vpn, this._api)
@@ -69,6 +76,9 @@ class AppState extends ChangeNotifier {
           SiteRule.fromJson(json as Map<String, dynamic>),
       ],
       _blockAds = _prefs.getBool(_blockAdsKey) ?? false,
+      _connectOnBoot = _prefs.getBool(_connectOnBootKey) ?? false,
+      _connectOnLaunch = _prefs.getBool(_connectOnLaunchKey) ?? false,
+      _hiddenFromRecents = _prefs.getBool(_hiddenFromRecentsKey) ?? false,
       _appearance = ValueNotifier(
         Appearance.values.byName(
           _prefs.getString(_appearanceKey) ?? Appearance.system.name,
@@ -87,7 +97,11 @@ class AppState extends ChangeNotifier {
       await prefs.setString(_secretKey, secret);
     }
     final api = ClashApi(address: _clashAddress, secret: secret);
-    return AppState._(prefs, VpnChannel(), api);
+    final state = AppState._(prefs, VpnChannel(), api);
+    if (state._hiddenFromRecents) {
+      await state._system.setHiddenFromRecents(true);
+    }
+    return state;
   }
 
   final SharedPreferences _prefs;
@@ -102,12 +116,19 @@ class AppState extends ChangeNotifier {
   String _selected;
   RouteMode _mode;
   final _installedApps = InstalledApps();
+  final _system = SystemChannel();
   AppScope _appScope;
   Set<String> _scopedApps;
   List<SiteRule> _siteRules;
   bool _blockAds;
+  bool _connectOnBoot;
+  bool _connectOnLaunch;
+  bool _hiddenFromRecents;
   final ValueNotifier<Appearance> _appearance;
   VpnStatus _status = VpnStatus.stopped;
+
+  /// 收到平台侧的第一个状态后完成, 在那之前 [_status] 只是初值.
+  final _statusKnown = Completer<void>();
 
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
   int _statusRevision = 0;
@@ -117,6 +138,7 @@ class AppState extends ChangeNotifier {
   int _testKernelUsers = 0;
   late Future<void> _testKernel;
   List<Traffic> _trafficHistory = const [];
+  Traffic _trafficTotal = _noTraffic;
   String? _autoPick;
   bool _testing = false;
   final _delays = <String, int?>{};
@@ -145,6 +167,10 @@ class AppState extends ChangeNotifier {
   /// 是否拦截广告, 只在规则模式下生效.
   bool get blockAds => _blockAds;
 
+  bool get connectOnBoot => _connectOnBoot;
+  bool get connectOnLaunch => _connectOnLaunch;
+  bool get hiddenFromRecents => _hiddenFromRecents;
+
   /// 单独通知, 免得每秒的网速更新连带重建整个 App.
   ValueListenable<Appearance> get appearance => _appearance;
 
@@ -153,6 +179,9 @@ class AppState extends ChangeNotifier {
 
   /// 最近的网速, 最新的在最后; 未连接时为空.
   List<Traffic> get trafficHistory => _trafficHistory;
+
+  /// 这次连接以来的总流量, 断开后归零.
+  Traffic get trafficTotal => _trafficTotal;
   bool get testing => _testing;
 
   /// 没测过的节点不在表里, 值为 null 表示测试失败.
@@ -166,7 +195,19 @@ class AppState extends ChangeNotifier {
   Node? get autoPick =>
       _nodes.where((node) => node.id == _autoPick).firstOrNull;
 
-  Future<void> connect() => _vpn.start(_configJson());
+  Future<void> connect() => _vpn.start(_configJson(), _nodeNames());
+
+  /// 界面显示后调用一次, 按设置自动连接.
+  Future<void> launched() async {
+    await _statusKnown.future;
+    if (_connectOnLaunch && _nodes.isNotEmpty && _status == VpnStatus.stopped) {
+      await connect();
+    }
+  }
+
+  Map<String, String> _nodeNames() => {
+    for (final node in _nodes) node.id: node.name,
+  };
 
   String _configJson() => jsonEncode(
     buildConfig(
@@ -182,9 +223,10 @@ class AppState extends ChangeNotifier {
     ),
   );
 
-  /// 磁贴不经过 App 直接启动, 写进内核配置的设置变动后都要调一次, 让它用上最新的.
-  Future<void> _saveTileConfig() =>
-      _vpn.saveConfig(_nodes.isEmpty ? null : _configJson());
+  /// 控制中心开关和开机启动不经过 App, 写进内核配置的设置变动后都要调一次, 让它们用上最新的.
+  Future<void> _saveLaunchConfig() => _nodes.isEmpty
+      ? _vpn.clearConfig()
+      : _vpn.saveConfig(_configJson(), _nodeNames());
 
   Future<void> disconnect() => _vpn.stop();
 
@@ -212,7 +254,7 @@ class AppState extends ChangeNotifier {
     _mode = mode;
     notifyListeners();
     await _prefs.setString(_modeKey, mode.name);
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (_status == VpnStatus.started) await _api.setMode(mode.clashName);
   }
 
@@ -232,7 +274,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _prefs.setString(_appScopeKey, scope.name);
     await _prefs.setStringList(_scopedAppsKey, [...apps]);
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (reload) await connect();
   }
 
@@ -258,7 +300,7 @@ class AppState extends ChangeNotifier {
     _siteRules = rules;
     notifyListeners();
     await _prefs.setString(_siteRulesKey, jsonEncode(rules));
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (_status == VpnStatus.started) await connect();
   }
 
@@ -266,9 +308,31 @@ class AppState extends ChangeNotifier {
     _blockAds = value;
     notifyListeners();
     await _prefs.setBool(_blockAdsKey, value);
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (_status == VpnStatus.started) await connect();
   }
+
+  Future<void> setConnectOnBoot(bool value) async {
+    _connectOnBoot = value;
+    notifyListeners();
+    await _prefs.setBool(_connectOnBootKey, value);
+    await _system.setConnectOnBoot(value);
+  }
+
+  Future<void> setConnectOnLaunch(bool value) {
+    _connectOnLaunch = value;
+    notifyListeners();
+    return _prefs.setBool(_connectOnLaunchKey, value);
+  }
+
+  Future<void> setHiddenFromRecents(bool value) async {
+    _hiddenFromRecents = value;
+    notifyListeners();
+    await _prefs.setBool(_hiddenFromRecentsKey, value);
+    await _system.setHiddenFromRecents(value);
+  }
+
+  Future<TileResult> addTile() => _system.addTile();
 
   Future<void> setAppearance(Appearance appearance) {
     _appearance.value = appearance;
@@ -279,7 +343,7 @@ class AppState extends ChangeNotifier {
     _selected = tag;
     notifyListeners();
     await _prefs.setString(_selectedKey, tag);
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (_status == VpnStatus.started) await _api.select(proxyTag, tag);
   }
 
@@ -453,7 +517,7 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await _prefs.setString(_nodesKey, jsonEncode(nodes));
-    await _saveTileConfig();
+    await _saveLaunchConfig();
     if (_status != VpnStatus.started) return;
     // 节点写在内核配置里, 改动后要重载才生效.
     await (nodes.isEmpty ? disconnect() : connect());
@@ -461,6 +525,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _onStatus(VpnStatus status) async {
     _status = status;
+    if (!_statusKnown.isCompleted) _statusKnown.complete();
     final revision = ++_statusRevision;
     _testRevision++;
     if (status != VpnStatus.started) {
@@ -469,6 +534,8 @@ class AppState extends ChangeNotifier {
       _trafficHistory = const [];
       _autoPick = null;
     }
+    // 重载只经过 starting, 总流量接着算.
+    if (status == VpnStatus.stopped) _trafficTotal = _noTraffic;
     notifyListeners();
     if (status != VpnStatus.started) return;
 
@@ -476,15 +543,24 @@ class AppState extends ChangeNotifier {
     await _api.setMode(_mode.clashName);
     await _api.select(proxyTag, _selected);
     final autoPick = await _api.selected(autoTag);
+    // 控制中心开关可能早就连上了, 打开 App 前的流量要问内核.
+    final total = await _api.trafficTotal();
     if (revision != _statusRevision) return;
     _autoPick = autoPick;
+    _addTraffic(total);
     _trafficSubscription = _api.traffic().listen((traffic) {
       final overflow = _trafficHistory.length + 1 - trafficHistoryLength;
       _trafficHistory = [..._trafficHistory.skip(max(0, overflow)), traffic];
+      _addTraffic(traffic);
       notifyListeners();
     });
     notifyListeners();
   }
+
+  void _addTraffic(Traffic traffic) => _trafficTotal = (
+    up: _trafficTotal.up + traffic.up,
+    down: _trafficTotal.down + traffic.down,
+  );
 
   @override
   void dispose() {

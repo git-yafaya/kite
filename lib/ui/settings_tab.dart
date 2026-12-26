@@ -1,10 +1,11 @@
-// 设置标签: 分应用代理, 规则, 外观, 流量去向, 日志, 关于.
+// 设置标签: 分应用代理, 规则, 外观, 通用, 流量去向, 日志, 关于.
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'about_page.dart';
 import 'app_scope_page.dart';
 import 'flow_page.dart';
+import 'general_page.dart';
 import 'labels.dart';
 import 'log_page.dart';
 import 'page_header.dart';
@@ -60,6 +61,12 @@ class SettingsTab extends StatelessWidget {
             ),
           ],
         ),
+      ),
+      const SizedBox(height: 12),
+      _LinkCard(
+        icon: Icons.tune_rounded,
+        label: '通用',
+        page: GeneralPage(state: state),
       ),
       const SizedBox(height: 12),
       _LinkCard(

@@ -14,7 +14,11 @@ void main() {
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
   final calls = <MethodCall>[];
+  final systemCalls = <MethodCall>[];
   Iterable<MethodCall> starts() => calls.where((c) => c.method == 'start');
+  String launchJson(MethodCall call) =>
+      (call.arguments as Map)['config'] as String;
+  Map launchConfig(MethodCall call) => jsonDecode(launchJson(call)) as Map;
   late MockStreamHandlerEventSink statusSink;
 
   // 测试绑定默认拦截网络请求, 这里要连本机的假 clash_api.
@@ -27,6 +31,9 @@ void main() {
       if (request.uri.path == '/proxies/auto') {
         request.response.write('{"now":"x"}');
       }
+      if (request.uri.path == '/connections') {
+        request.response.write('{"uploadTotal":5,"downloadTotal":7}');
+      }
       await request.response.close();
     });
     addTearDown(() => server.close(force: true));
@@ -34,11 +41,18 @@ void main() {
 
   setUp(() {
     calls.clear();
+    systemCalls.clear();
     SharedPreferences.setMockInitialValues({});
     messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
       call,
     ) async {
       calls.add(call);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
+      call,
+    ) async {
+      systemCalls.add(call);
       return null;
     });
     messenger.setMockStreamHandler(
@@ -147,7 +161,7 @@ void main() {
     await state.setAppScope(AppScope.include, {'a'});
     expect(starts(), isEmpty);
     await state.setAppScope(AppScope.include, {'a', 'b'});
-    final config = jsonDecode(starts().single.arguments as String) as Map;
+    final config = launchConfig(starts().single);
     expect(config['inbounds'].first['include_package'], contains('b'));
     await state.setAppScope(AppScope.all, {'a', 'b'});
     await state.setAppScope(AppScope.all, {'a'});
@@ -175,7 +189,7 @@ void main() {
     calls.clear();
     await add('a.com');
     expect(calls.single.method, 'saveConfig');
-    expect(calls.single.arguments, contains('"domain_suffix":"a.com"'));
+    expect(launchJson(calls.single), contains('"domain_suffix":"a.com"'));
     await add('b.com');
     await add('c.com');
     expect(sites(), ['c.com false', 'b.com false', 'a.com false']);
@@ -212,7 +226,7 @@ void main() {
     calls.clear();
     await state.setBlockAds(true);
     expect(calls.single.method, 'saveConfig');
-    expect(calls.single.arguments, contains('ads-all'));
+    expect(launchJson(calls.single), contains('ads-all'));
 
     final reloaded = await AppState.load();
     addTearDown(reloaded.dispose);
@@ -220,7 +234,79 @@ void main() {
     statusSink.success('started');
     await pumpEventQueue();
     await reloaded.setBlockAds(false);
-    expect(starts().single.arguments, isNot(contains('ads-all')));
+    expect(launchJson(starts().single), isNot(contains('ads-all')));
+  });
+
+  test('打开时自动连接: 开了开关, 有节点且未连接才连', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.setConnectOnLaunch(true);
+    await state.launched();
+    expect(starts(), isEmpty);
+
+    await state.importText('hy2://a@x.com#one');
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    await reloaded.launched();
+    expect(jsonDecode(starts().single.arguments['nodeNames'] as String), {
+      state.nodes.single.id: 'one',
+    });
+
+    await reloaded.setConnectOnLaunch(false);
+    calls.clear();
+    await reloaded.launched();
+    expect(starts(), isEmpty);
+  });
+
+  test('打开时已经连着, 不重新连接', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    await state.setConnectOnLaunch(true);
+    statusSink.success('started');
+    await pumpEventQueue();
+    await state.launched();
+    expect(starts(), isEmpty);
+  });
+
+  test('总流量: 打开前的也算, 重载后接着累加, 断开后归零', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 100));
+
+    statusSink.success('started');
+    await settle();
+    expect(state.trafficTotal, (up: 5, down: 7));
+    statusSink.success('starting');
+    statusSink.success('started');
+    await settle();
+    expect(state.trafficTotal, (up: 10, down: 14));
+    statusSink.success('stopping');
+    statusSink.success('stopped');
+    await settle();
+    expect(state.trafficTotal, (up: 0, down: 0));
+  });
+
+  test('开机连接和从最近任务隐藏: 交给系统, 隐藏在下次打开时重新应用', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(systemCalls, isEmpty);
+    await state.setConnectOnBoot(true);
+    await state.setHiddenFromRecents(true);
+    expect(systemCalls.map((call) => call.method), [
+      'setConnectOnBoot',
+      'setHiddenFromRecents',
+    ]);
+
+    systemCalls.clear();
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.connectOnBoot, isTrue);
+    expect(systemCalls.single.method, 'setHiddenFromRecents');
+    expect(systemCalls.single.arguments, isTrue);
   });
 
   test('连接时把完整配置交给内核', () async {
@@ -229,7 +315,7 @@ void main() {
     calls.clear();
     await state.connect();
     expect(calls.single.method, 'start');
-    final config = jsonDecode(calls.single.arguments as String) as Map;
+    final config = launchConfig(calls.single);
     expect(config['inbounds'].first['type'], 'tun');
   });
 
@@ -238,7 +324,7 @@ void main() {
     await state.importText('hy2://a@x.com');
     final id = state.nodes.single.id;
     expect(calls.single.method, 'saveConfig');
-    final config = jsonDecode(calls.single.arguments as String) as Map;
+    final config = launchConfig(calls.single);
     expect(
       (config['outbounds'] as List).map((out) => out['tag']),
       contains(id),
@@ -247,19 +333,18 @@ void main() {
     calls.clear();
     await state.setAppScope(AppScope.include, {'app.a'});
     expect(calls.single.method, 'saveConfig');
-    final scoped = jsonDecode(calls.single.arguments as String) as Map;
+    final scoped = launchConfig(calls.single);
     expect(scoped['inbounds'].first['include_package'], contains('app.a'));
 
     calls.clear();
     await state.setMode(RouteMode.global);
     expect(calls.single.method, 'saveConfig');
-    final global = jsonDecode(calls.single.arguments as String) as Map;
+    final global = launchConfig(calls.single);
     expect(global['experimental']['clash_api']['default_mode'], 'Global');
 
     calls.clear();
     await state.removeNode(id);
-    expect(calls.single.method, 'saveConfig');
-    expect(calls.single.arguments, isNull);
+    expect(calls.single.method, 'clearConfig');
   });
 
   /// 假 clash_api, 每次测延迟都等 [gate] 完成才回应.
@@ -269,6 +354,8 @@ void main() {
       if (request.uri.path.endsWith('/delay')) {
         await gate;
         request.response.write('{"delay":42}');
+      } else if (request.uri.path == '/connections') {
+        request.response.write('{"uploadTotal":0,"downloadTotal":0}');
       } else if (request.uri.path == '/proxies/auto') {
         request.response.write('{"now":"x"}');
       }
@@ -344,6 +431,9 @@ void main() {
           await gate.future;
           request.response.write('{"now":"x"}');
         }
+        if (request.uri.path == '/connections') {
+          request.response.write('{"uploadTotal":5,"downloadTotal":7}');
+        }
         if (request.uri.path == '/traffic') {
           for (var i = 0; i <= trafficHistoryLength; i++) {
             request.response.writeln('{"up":$i,"down":0}');
@@ -369,6 +459,7 @@ void main() {
             ? isEmpty
             : [for (var i = 1; i <= trafficHistoryLength; i++) i],
       );
+      expect(state.trafficTotal.up, stopEarly ? 0 : 5 + 60 * 61 ~/ 2);
       state.dispose();
       await server.close(force: true);
     }, timeout: const Timeout(Duration(seconds: 5)));

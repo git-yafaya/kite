@@ -1,18 +1,12 @@
-// VPN 服务: 前台通知, 用 libbox 启停 sing-box 内核, 按内核给的参数建立 tun.
+// VPN 服务: 用 libbox 启停 sing-box 内核, 按内核给的参数建立 tun.
 package com.yafaya.kite.vpn
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import com.yafaya.kite.MainActivity
-import com.yafaya.kite.R
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
@@ -26,21 +20,27 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     companion object {
         private const val ACTION_START = "com.yafaya.kite.START"
         private const val ACTION_STOP = "com.yafaya.kite.STOP"
-        private const val NOTIFICATION_CHANNEL = "vpn"
-        private const val NOTIFICATION_ID = 1
 
         private fun configFile(context: Context) = File(context.filesDir, "kite-config.json")
 
+        /** 节点 id 到名称, 通知和控制中心开关显示用; 内核配置里只有 id. */
+        private fun namesFile(context: Context) = File(context.filesDir, "kite-node-names.json")
+
         fun hasSavedConfig(context: Context) = configFile(context).exists()
 
-        /** 保存下次启动用的配置, null 表示清除. */
-        fun saveConfig(context: Context, config: String?) {
-            val file = configFile(context)
-            if (config == null) file.delete() else file.writeText(config)
+        /** 保存下次启动用的配置. */
+        fun saveConfig(context: Context, config: String, nodeNames: String) {
+            configFile(context).writeText(config)
+            namesFile(context).writeText(nodeNames)
         }
 
-        fun start(context: Context, config: String) {
-            saveConfig(context, config)
+        fun clearConfig(context: Context) {
+            configFile(context).delete()
+            namesFile(context).delete()
+        }
+
+        fun start(context: Context, config: String, nodeNames: String) {
+            saveConfig(context, config, nodeNames)
             startSaved(context)
         }
 
@@ -56,6 +56,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     override val context: Context get() = this
     override val networkMonitor by lazy { DefaultNetworkMonitor(this) }
 
+    private val notification by lazy { VpnNotification(this, Intent(this, KiteVpnService::class.java).setAction(ACTION_STOP)) }
     private var commandServer: CommandServer? = null
     // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
     @Volatile private var tun: ParcelFileDescriptor? = null
@@ -63,7 +64,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
             // 保存配置也在主线程, 在这里读不会读到写了一半的文件
-            ACTION_START -> startKernel(configFile(this).readText())
+            ACTION_START -> startKernel(configFile(this).readText(), readNodeNames())
             ACTION_STOP -> stopKernel()
         }
         return START_NOT_STICKY
@@ -71,9 +72,17 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
 
     override fun onRevoke() = stopKernel()
 
-    private fun startKernel(config: String) {
+    /** 从 0.1.0 升级上来时还没有这个文件, 在 App 里连接一次就会写入. */
+    private fun readNodeNames(): Map<String, String> {
+        val file = namesFile(this)
+        if (!file.exists()) return emptyMap()
+        val json = JSONObject(file.readText())
+        return json.keys().asSequence().associateWith(json::getString)
+    }
+
+    private fun startKernel(config: String, nodeNames: Map<String, String>) {
         VpnState.post(VpnStatus.starting)
-        startForeground(NOTIFICATION_ID, buildNotification())
+        notification.show()
         kernelThread.execute {
             // 运行中再次启动 = 用新配置重载, 沿用现有的 CommandServer
             var server = commandServer
@@ -88,13 +97,14 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 commandServer = server
                 applySelection(config)
                 VpnState.post(VpnStatus.started)
+                notification.watch(nodeNames)
             } catch (e: Exception) {
                 Log.e("Kite", "start kernel", e)
+                notification.close()
                 // 内核服务没起来 (重载失败时旧实例也已关闭), 只关掉 CommandServer, 不调 closeService
                 server?.close()
                 commandServer = null
                 closeTun()
-                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 // 先停服务再通知, 否则用户紧接着点连接时, 新的启动会被这里的 stopSelf 停掉
                 VpnState.post(VpnStatus.stopped, e.message ?: e.toString())
@@ -115,13 +125,13 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     private fun stopKernel() {
         VpnState.post(VpnStatus.stopping)
         kernelThread.execute {
+            notification.close()
             commandServer?.let {
                 it.closeService()
                 it.close()
             }
             commandServer = null
             closeTun()
-            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             VpnState.post(VpnStatus.stopped)
         }
@@ -130,19 +140,6 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     private fun closeTun() {
         tun?.close()
         tun = null
-    }
-
-    private fun buildNotification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(NOTIFICATION_CHANNEL, "VPN", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, NOTIFICATION_CHANNEL)
-            .setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle("Kite")
-            .setContentText("VPN 已开启")
-            .setContentIntent(open)
-            .setOngoing(true)
-            .build()
     }
 
     // ---- PlatformInterface 中与 VPN 相关的部分 ----

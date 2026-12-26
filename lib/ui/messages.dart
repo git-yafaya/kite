@@ -1,4 +1,4 @@
-// 底部提示: 内核启动失败, 订阅更新结果, 测试失败.
+// 底部提示: 内核启动失败, 订阅更新结果, 测试失败, 控制中心开关的添加结果.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -27,6 +27,21 @@ Future<void> showTestError(BuildContext context, Future<void> test) async {
     await test;
   } on PlatformException catch (error) {
     _show(messenger, '测试失败：${error.message}');
+  }
+}
+
+/// 添加成功和用户取消时, 系统的确认框已经说明了结果.
+Future<void> showTileResult(
+  ScaffoldMessengerState messenger,
+  Future<TileResult> request,
+) async {
+  switch (await request) {
+    case TileResult.added || TileResult.declined:
+      return;
+    case TileResult.exists:
+      _show(messenger, '控制中心里已有 Kite 开关');
+    case TileResult.unsupported:
+      _show(messenger, '请在控制中心的编辑页面手动添加 Kite 开关');
   }
 }
 

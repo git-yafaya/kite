@@ -1,4 +1,4 @@
-// 网速卡片: 上方是当前上下行, 下方是最近一分钟的曲线.
+// 网速卡片: 上方是当前上下行和这次连接的总量, 下方是最近一分钟的曲线.
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,34 +9,59 @@ import 'soft_card.dart';
 import 'theme.dart';
 
 class SpeedCard extends StatelessWidget {
-  const SpeedCard({super.key, required this.history});
+  const SpeedCard({super.key, required this.history, required this.total});
 
   final List<Traffic> history;
+  final Traffic total;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final (:up, :down) = history.lastOrNull ?? (up: 0, down: 0);
-    Widget value(String arrow, String name, int bytes, Color color) {
+    Widget value(
+      String arrow,
+      String name,
+      int bytes,
+      int totalBytes,
+      Color color,
+    ) {
       final [number, unit] = formatSpeed(bytes).split(' ');
       return Expanded(
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text.rich(
-            TextSpan(
-              text: '$arrow $number',
-              children: [
-                TextSpan(text: ' $unit', style: const TextStyle(fontSize: 13)),
-              ],
-            ),
-            semanticsLabel: '$name $number $unit',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(
+                  text: '$arrow $number',
+                  children: [
+                    TextSpan(
+                      text: ' $unit',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+                semanticsLabel: '$name $number $unit',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '共 ${formatBytes(totalBytes)}',
+                semanticsLabel: '$name总量 ${formatBytes(totalBytes)}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: colors.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -57,9 +82,9 @@ class SpeedCard extends StatelessWidget {
                   maxScaleFactor: 1.15,
                   child: Row(
                     children: [
-                      value('↓', '下载', down, colors.primary),
+                      value('↓', '下载', down, total.down, colors.primary),
                       const SizedBox(width: 12),
-                      value('↑', '上传', up, colors.onSurfaceVariant),
+                      value('↑', '上传', up, total.up, colors.onSurfaceVariant),
                     ],
                   ),
                 ),

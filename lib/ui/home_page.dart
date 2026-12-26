@@ -7,6 +7,7 @@ import 'config_tab.dart';
 import 'dashboard_tab.dart';
 import 'dialogs.dart';
 import 'empty_state.dart';
+import 'messages.dart';
 import 'nav_bar.dart';
 import 'node_page.dart';
 import 'settings_tab.dart';
@@ -62,6 +63,15 @@ class _TabsState extends State<_Tabs> {
 
   final _pages = PageController();
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) =>
+          showVpnError(ScaffoldMessenger.of(context), widget.state.launched()),
+    );
+  }
 
   @override
   void dispose() {

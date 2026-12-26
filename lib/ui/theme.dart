@@ -19,11 +19,12 @@ final lightTheme = _buildTheme(
   accent: const Color(0xFF2A6B7C),
 );
 
+// 取自夜里的石板路和月光, 底色几乎不带颜色, 免得大块深色发绿.
 final darkTheme = _buildTheme(
   brightness: Brightness.dark,
-  paper: const Color(0xFF12181B),
-  ink: const Color(0xFFE3E9EA),
-  accent: const Color(0xFF6FB7C8),
+  paper: const Color(0xFF151618),
+  ink: const Color(0xFFE9EAEC),
+  accent: const Color(0xFF8FB3D1),
 );
 
 /// 系统开启 "减弱动态效果" 时返回零时长.

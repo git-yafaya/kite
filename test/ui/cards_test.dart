@@ -52,9 +52,14 @@ void main() {
           (up: i * 1000, down: 999 * 1024 * 1024),
       ],
     ]) {
-      await show(tester, SpeedCard(history: history));
+      await show(
+        tester,
+        SpeedCard(history: history, total: (up: 1536, down: 5 << 30)),
+      );
       expect(tester.takeException(), isNull);
     }
     expect(find.textContaining('999.0 MB/s'), findsOneWidget);
+    expect(find.text('共 5.0 GB'), findsOneWidget);
+    expect(find.text('共 1.5 KB'), findsOneWidget);
   });
 }
