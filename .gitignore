@@ -1,0 +1,30 @@
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# 密钥与签名 (绝不提交)
+.env
+.env.*
+*.jks
+*.keystore
+key.properties
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+
+# Android
+.gradle/
+local.properties
+android/app/libs/*.aar
+*.apk
+*.aab
+
+# Go (libbox 编译)
+core/build/
