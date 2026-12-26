@@ -23,10 +23,6 @@ void main() {
       const MethodChannel('kite/vpn'),
       (_) async => null,
     );
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('kite/system'),
-      (_) async => null,
-    );
     messenger.setMockMethodCallHandler(const MethodChannel('kite/backup'), (
       call,
     ) async {

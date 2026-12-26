@@ -88,7 +88,8 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
       call,
     ) async {
-      calls.add(call);
+      // 加载时也会同步系统开关, 这里只统计打开发布页.
+      if (call.method == 'openRelease') calls.add(call);
       return true;
     });
     SharedPreferences.setMockInitialValues({});
