@@ -1,5 +1,4 @@
 // 主框架: 看板, 配置, 设置三个标签, 左右滑动切换.
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
@@ -33,10 +32,8 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 标签页没有 AppBar, 状态栏图标的深浅要自己指定.
-    final light = Theme.of(context).brightness == Brightness.light;
     return AnnotatedRegion(
-      value: (light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
-          .copyWith(statusBarColor: Colors.transparent),
+      value: systemBars(Theme.of(context).brightness),
       child: ListenableBuilder(
         listenable: state,
         builder: (context, _) => _Tabs(

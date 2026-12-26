@@ -5,6 +5,12 @@ import 'state/app_state.dart';
 import 'ui/home_page.dart';
 import 'ui/theme.dart';
 
+const _locale = Locale.fromSubtags(
+  languageCode: 'zh',
+  scriptCode: 'Hans',
+  countryCode: 'CN',
+);
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = await AppState.load();
@@ -21,6 +27,10 @@ Future<void> main() async {
           Appearance.dark => ThemeMode.dark,
         },
         debugShowCheckedModeBanner: false,
+        // 界面只有中文, 系统自带的文字 (粘贴菜单, 返回按钮) 和字形也固定用简体中文.
+        locale: _locale,
+        supportedLocales: const [_locale],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: HomePage(state: state),
       ),
     ),

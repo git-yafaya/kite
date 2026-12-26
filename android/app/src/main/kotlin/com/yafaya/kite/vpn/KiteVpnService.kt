@@ -149,7 +149,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
         manager.createNotificationChannel(NotificationChannel(NOTIFICATION_CHANNEL, "VPN", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, NOTIFICATION_CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("Kite")
             .setContentText("VPN 已开启")
             .setContentIntent(open)

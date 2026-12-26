@@ -1,4 +1,4 @@
-<!-- 风筝线框, 用于快捷设置磁贴. 磁贴图标只取形状, 颜色由系统决定. -->
+<!-- 风筝线框, 用于快捷设置磁贴和通知. 两处都只取形状, 颜色由系统决定. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

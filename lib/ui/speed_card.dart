@@ -32,7 +32,7 @@ class SpeedCard extends StatelessWidget {
             ),
             semanticsLabel: '$name $number $unit',
             style: TextStyle(
-              fontSize: 20,
+              fontSize: 18,
               fontWeight: FontWeight.w600,
               color: color,
               fontFeatures: const [FontFeature.tabularFigures()],
@@ -52,12 +52,16 @@ class SpeedCard extends StatelessWidget {
               children: [
                 const CardHeader(icon: Icons.speed_rounded, label: '网速'),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    value('↓', '下载', down, colors.primary),
-                    const SizedBox(width: 12),
-                    value('↑', '上传', up, colors.onSurfaceVariant),
-                  ],
+                // 两列等宽, 放大太多会各自缩小, 变得一大一小.
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.15,
+                  child: Row(
+                    children: [
+                      value('↓', '下载', down, colors.primary),
+                      const SizedBox(width: 12),
+                      value('↑', '上传', up, colors.onSurfaceVariant),
+                    ],
+                  ),
                 ),
               ],
             ),

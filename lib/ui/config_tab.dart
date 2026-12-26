@@ -90,11 +90,12 @@ class ConfigTab extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 16),
     sliver: SliverGrid.list(
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 240,
+        // 字体放大到一定程度后改成一列, 协议和延迟才放得下.
+        maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(240),
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
         // 两行名称加一行说明的高度, 随系统字体一起放大.
-        mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(64),
+        mainAxisExtent: 32 + MediaQuery.textScalerOf(context).scale(62),
       ),
       children: cards,
     ),
