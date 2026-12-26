@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.system.OsConstants
+import android.util.Log
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.ConnectionOwner
@@ -20,6 +21,7 @@ import io.nekohasekai.libbox.ShellSession
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.WIFIState
 import java.net.NetworkInterface
+import java.net.SocketException
 import io.nekohasekai.libbox.NetworkInterface as LibboxInterface
 
 interface PlatformDefaults : PlatformInterface {
@@ -39,17 +41,23 @@ interface PlatformDefaults : PlatformInterface {
             val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
             val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
             val system = systemInterfaces[link.interfaceName] ?: return@mapNotNull null
-            LibboxInterface().apply {
-                index = system.index
-                mtu = system.mtu
-                name = system.name
-                // 链路本地 IPv6 带 %网卡 后缀, 内核用 netip.MustParsePrefix 解析, 带后缀会 panic
-                addresses = StringList(system.interfaceAddresses.map { "${it.address.hostAddress!!.substringBefore('%')}/${it.networkPrefixLength}" })
-                flags = interfaceFlags(caps, system)
-                type = interfaceType(caps)
-                dnsServer = StringList(link.dnsServers.mapNotNull { it.hostAddress })
-                gateway = StringList(link.routes.filter { it.destination.prefixLength == 0 && it.gateway != null && !it.gateway!!.isAnyLocalAddress }.mapNotNull { it.gateway!!.hostAddress })
-                metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            // 重载时旧的 VPN 网卡随时会消失, 读它会抛异常. 跳过它, 否则内核拿不到任何网卡, 一直连不上网
+            try {
+                LibboxInterface().apply {
+                    index = system.index
+                    mtu = system.mtu
+                    name = system.name
+                    // 链路本地 IPv6 带 %网卡 后缀, 内核用 netip.MustParsePrefix 解析, 带后缀会 panic
+                    addresses = StringList(system.interfaceAddresses.map { "${it.address.hostAddress!!.substringBefore('%')}/${it.networkPrefixLength}" })
+                    flags = interfaceFlags(caps, system)
+                    type = interfaceType(caps)
+                    dnsServer = StringList(link.dnsServers.mapNotNull { it.hostAddress })
+                    gateway = StringList(link.routes.filter { it.destination.prefixLength == 0 && it.gateway != null && !it.gateway!!.isAnyLocalAddress }.mapNotNull { it.gateway!!.hostAddress })
+                    metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                }
+            } catch (e: SocketException) {
+                Log.w("Kite", "skip vanished interface ${system.name}", e)
+                null
             }
         }
         return InterfaceList(result)
