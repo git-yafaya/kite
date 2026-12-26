@@ -38,7 +38,7 @@ void main() {
             '"chains":["direct"],"rule":"ip_is_private=true"}]}',
           );
         case '/proxies/proxy':
-          response.write('{"now":"auto"}');
+          response.statusCode = HttpStatus.noContent;
         case '/proxies/ok/delay':
           response.write('{"delay":42}');
         case '/proxies/dead/delay':
@@ -58,10 +58,6 @@ void main() {
   test('切换节点时带上密钥和请求体', () async {
     await api.select('proxy', 'n1');
     expect(requests, ['PUT /proxies/proxy Bearer s {"name":"n1"}']);
-  });
-
-  test('读取当前选择', () async {
-    expect(await api.selected('proxy'), 'auto');
   });
 
   test('测延迟: 超时返回 null, 其他错误抛出', () async {

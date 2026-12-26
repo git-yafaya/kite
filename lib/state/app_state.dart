@@ -84,7 +84,7 @@ class AppState extends ChangeNotifier {
           _prefs.getString(_appearanceKey) ?? Appearance.system.name,
         ),
       ) {
-    _statusSubscription = _vpn.status.listen(_onStatus);
+    _statusSubscription = _vpn.events.listen(_onEvent);
   }
 
   static Future<AppState> load() async {
@@ -107,7 +107,7 @@ class AppState extends ChangeNotifier {
   final SharedPreferences _prefs;
   final VpnChannel _vpn;
   final ClashApi _api;
-  late final StreamSubscription<VpnStatus> _statusSubscription;
+  late final StreamSubscription<VpnEvent> _statusSubscription;
   StreamSubscription<Traffic>? _trafficSubscription;
 
   List<Node> _nodes;
@@ -420,9 +420,6 @@ class AppState extends ChangeNotifier {
               notifyListeners();
             }),
         ]);
-        if (_status == VpnStatus.started) {
-          _autoPick = await _api.selected(autoTag);
-        }
       });
     } catch (_) {
       // 测到一半换了内核或节点, 失败是意料之中的.
@@ -523,6 +520,16 @@ class AppState extends ChangeNotifier {
     await (nodes.isEmpty ? disconnect() : connect());
   }
 
+  void _onEvent(VpnEvent event) {
+    switch (event) {
+      case VpnStatus status:
+        unawaited(_onStatus(status));
+      case AutoSelection(:final id):
+        _autoPick = id;
+        notifyListeners();
+    }
+  }
+
   Future<void> _onStatus(VpnStatus status) async {
     _status = status;
     if (!_statusKnown.isCompleted) _statusKnown.complete();
@@ -542,11 +549,9 @@ class AppState extends ChangeNotifier {
     // 启动途中改的模式和节点没赶上这次的配置, 在这里补上.
     await _api.setMode(_mode.clashName);
     await _api.select(proxyTag, _selected);
-    final autoPick = await _api.selected(autoTag);
     // 控制中心开关可能早就连上了, 打开 App 前的流量要问内核.
     final total = await _api.trafficTotal();
     if (revision != _statusRevision) return;
-    _autoPick = autoPick;
     _addTraffic(total);
     _trafficSubscription = _api.traffic().listen((traffic) {
       final overflow = _trafficHistory.length + 1 - trafficHistoryLength;

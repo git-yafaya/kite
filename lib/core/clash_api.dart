@@ -38,12 +38,6 @@ class ClashApi {
   Future<void> select(String group, String tag) =>
       _request('PUT', '/proxies/$group', body: {'name': tag});
 
-  /// 分组当前实际选中的出站 tag.
-  Future<String> selected(String group) async {
-    final json = await _requestJson('/proxies/$group');
-    return json['now'] as String;
-  }
-
   /// 延迟毫秒数, 超时或连不上返回 null.
   Future<int?> delay(String tag) async {
     try {

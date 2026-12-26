@@ -596,7 +596,7 @@ function render() {
     ${edit ? `<button class="icon-btn edit" data-act="edit" data-id="${id}" aria-label="编辑 ${esc(name)}">${icon('edit-outlined')}</button>` : ''}</div>`;
   const exit = n => n.id in exits ? ` · ${exits[n.id] ?? '<span class="bad">出口测试失败</span>'}` : '';
   const card = n => row(n.id, n.name, n.type + exit(n), n.id, !n.sub);
-  $('autoNode').innerHTML = row('auto', '自动', best ? esc(best.name) : '选最快的节点', best?.id, false);
+  $('autoNode').innerHTML = row('auto', '自动', best ? esc(best.name) : '按延迟自动选择', best?.id, false);
   $('ownNodes').hidden = nodes.every(n => n.sub);
   $('ownNodes').innerHTML = nodes.filter(n => !n.sub).map(card).join('');
   $('subNodes').innerHTML = nodes.filter(n => n.sub).map(card).join('');

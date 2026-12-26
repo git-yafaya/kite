@@ -96,7 +96,7 @@ class ConfigTab extends StatelessWidget {
     final pick = state.autoPick;
     return RowItem(
       title: '自动',
-      detail: TextSpan(text: pick?.name ?? '选最快的节点'),
+      detail: TextSpan(text: pick?.name ?? '按延迟自动选择'),
       result: delayLabel(state, pick?.id),
       resultColor: _delayColor(context, pick?.id),
       selected: state.selected == autoTag,

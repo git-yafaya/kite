@@ -3,8 +3,16 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+sealed class VpnEvent {}
+
 /// 名称与 Kotlin 侧发送的字符串一致.
-enum VpnStatus { stopped, starting, started, stopping }
+enum VpnStatus implements VpnEvent { stopped, starting, started, stopping }
+
+/// 自动组的实际选择。节点可以重名，始终按 ID 同步。
+final class AutoSelection implements VpnEvent {
+  const AutoSelection(this.id);
+  final String? id;
+}
 
 class VpnChannel {
   static const _method = MethodChannel('kite/vpn');
@@ -43,8 +51,9 @@ class VpnChannel {
     return (app: versions!['app']!, core: versions['core']!);
   }
 
-  /// 订阅后先收到一次当前状态.
-  Stream<VpnStatus> get status => _status.receiveBroadcastStream().map(
-    (name) => VpnStatus.values.byName(name as String),
-  );
+  /// 订阅时先收到当前状态，之后单独推送分组变化。
+  Stream<VpnEvent> get events => _status.receiveBroadcastStream().map((event) {
+    if (event is String) return VpnStatus.values.byName(event);
+    return AutoSelection(event['auto'] as String?);
+  });
 }

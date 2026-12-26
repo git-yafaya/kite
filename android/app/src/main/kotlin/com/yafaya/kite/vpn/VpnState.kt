@@ -22,6 +22,9 @@ object VpnState {
     /** 节点名变化时通知. 只有控制中心的开关用, 和状态分开, 免得被当成状态变化. */
     var onNodeChange: (() -> Unit)? = null
 
+    var autoId: String? = null
+        private set
+    private val autoListeners = mutableListOf<(String?) -> Unit>()
     private val listeners = mutableListOf<(VpnStatus) -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
@@ -30,15 +33,36 @@ object VpnState {
         main.post {
             this.status = status
             lastError = error
+            if (status != VpnStatus.started) {
+                node = null
+                autoId = null
+            }
             listeners.toList().forEach { it(status) }
         }
     }
 
-    fun postNode(node: String?) {
+    fun postGroup(name: String, selectedAutoId: String?) {
         main.post {
-            this.node = node
-            onNodeChange?.invoke()
+            if (status != VpnStatus.started) return@post
+            // 即使通知标题相同，同名节点的选择也可能已经改变。
+            if (autoId != selectedAutoId) {
+                autoId = selectedAutoId
+                autoListeners.toList().forEach { it(selectedAutoId) }
+            }
+            if (node != name) {
+                node = name
+                onNodeChange?.invoke()
+            }
         }
+    }
+
+    fun addAutoListener(listener: (String?) -> Unit) {
+        autoListeners += listener
+        autoId?.let(listener)
+    }
+
+    fun removeAutoListener(listener: (String?) -> Unit) {
+        autoListeners -= listener
     }
 
     fun addListener(listener: (VpnStatus) -> Unit) {

@@ -80,7 +80,6 @@ class VpnNotification(private val service: Service, private val stopIntent: Inte
             service.unregisterReceiver(screenReceiver)
             synchronized(this) { watching = false }
             unsubscribe()
-            VpnState.postNode(null)
         }
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
     }
@@ -136,16 +135,15 @@ class VpnNotification(private val service: Service, private val stopIntent: Inte
             }
             // 重载途中内核会推一次空列表
             val tag = selected[PROXY_TAG] ?: return
+            val autoId = selected[AUTO_TAG]?.ifEmpty { null }
             val name = if (tag == AUTO_TAG) {
-                listOfNotNull("自动", nodeNames[selected[AUTO_TAG]]).joinToString(" · ")
+                listOfNotNull("自动", nodeNames[autoId]).joinToString(" · ")
             } else {
                 nodeNames[tag] ?: return
             }
+            VpnState.postGroup(name, autoId)
             if (name == title) return
-            update {
-                title = name
-                VpnState.postNode(name)
-            }
+            update { title = name }
         }
 
         override fun connected() {}

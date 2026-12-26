@@ -27,6 +27,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private lateinit var statusChannel: EventChannel
     private var binding: ActivityPluginBinding? = null
     private var statusListener: ((VpnStatus) -> Unit)? = null
+    private var autoListener: ((String?) -> Unit)? = null
 
     // 等待用户授权时暂存的启动请求
     private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
@@ -37,6 +38,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        stopListening()
         methodChannel.setMethodCallHandler(null)
         statusChannel.setStreamHandler(null)
         // 界面没了, 不会再有人来关
@@ -131,11 +133,18 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         val listener: (VpnStatus) -> Unit = { events.success(it.name) }
         statusListener = listener
         VpnState.addListener(listener)
+        val auto: (String?) -> Unit = { events.success(mapOf("auto" to it)) }
+        autoListener = auto
+        VpnState.addAutoListener(auto)
     }
 
-    override fun onCancel(arguments: Any?) {
+    override fun onCancel(arguments: Any?) = stopListening()
+
+    private fun stopListening() {
         statusListener?.let(VpnState::removeListener)
         statusListener = null
+        autoListener?.let(VpnState::removeAutoListener)
+        autoListener = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {

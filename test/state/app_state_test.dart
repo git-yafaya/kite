@@ -28,9 +28,6 @@ void main() {
   Future<void> serveClashApi() async {
     final server = await HttpServer.bind('127.0.0.1', 9797);
     server.listen((request) async {
-      if (request.uri.path == '/proxies/auto') {
-        request.response.write('{"now":"x"}');
-      }
       if (request.uri.path == '/connections') {
         request.response.write('{"uploadTotal":5,"downloadTotal":7}');
       }
@@ -270,6 +267,37 @@ void main() {
     expect(starts(), isEmpty);
   });
 
+  test('自动换节点按 ID 同步，同名也能区分，不会重新订阅流量', () async {
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    addTearDown(() => server.close(force: true));
+    final subscribed = Completer<void>();
+    var subscriptions = 0;
+    server.listen((request) async {
+      if (request.uri.path == '/connections') {
+        request.response.write('{"uploadTotal":5,"downloadTotal":7}');
+      } else if (request.uri.path == '/traffic') {
+        if (++subscriptions == 1) subscribed.complete();
+      }
+      await request.response.close();
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com#JP\nhy2://b@y.com#JP');
+    final [a, b] = state.nodes;
+    statusSink.success('started');
+    statusSink.success({'auto': a.id});
+    await subscribed.future;
+    expect(state.autoPick?.id, a.id);
+    statusSink.success({'auto': b.id});
+    await pumpEventQueue();
+    expect(state.autoPick?.id, b.id);
+    expect(subscriptions, 1);
+    expect(state.trafficTotal, (up: 5, down: 7));
+    statusSink.success('stopped');
+    await pumpEventQueue();
+    expect(state.autoPick, isNull);
+  });
+
   test('总流量: 打开前的也算, 重载后接着累加, 断开后归零', () async {
     await serveClashApi();
     final state = await AppState.load();
@@ -356,8 +384,6 @@ void main() {
         request.response.write('{"delay":42}');
       } else if (request.uri.path == '/connections') {
         request.response.write('{"uploadTotal":0,"downloadTotal":0}');
-      } else if (request.uri.path == '/proxies/auto') {
-        request.response.write('{"now":"x"}');
       }
       await request.response.close();
     });
@@ -426,12 +452,9 @@ void main() {
       final paths = <String>[];
       server.listen((request) async {
         paths.add(request.uri.path);
-        if (request.uri.path == '/proxies/auto') {
+        if (request.uri.path == '/connections') {
           reached.complete();
           await gate.future;
-          request.response.write('{"now":"x"}');
-        }
-        if (request.uri.path == '/connections') {
           request.response.write('{"uploadTotal":5,"downloadTotal":7}');
         }
         if (request.uri.path == '/traffic') {
