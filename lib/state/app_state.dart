@@ -11,11 +11,13 @@ import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
 import '../config/subscription.dart';
 import '../core/clash_api.dart';
+import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
 import '../core/subscription_client.dart';
 import '../core/vpn_channel.dart';
 
 export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
+export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/vpn_channel.dart' show VpnStatus;
@@ -100,6 +102,8 @@ class AppState extends ChangeNotifier {
   String? _autoPick;
   bool _testing = false;
   final _delays = <String, int?>{};
+  bool _testingExits = false;
+  final _exits = <String, ExitIp?>{};
 
   List<Node> get nodes => _nodes;
   List<Subscription> get subscriptions => _subscriptions;
@@ -129,6 +133,10 @@ class AppState extends ChangeNotifier {
 
   /// 没测过的节点不在表里, 值为 null 表示测试失败.
   Map<String, int?> get delays => _delays;
+  bool get testingExits => _testingExits;
+
+  /// 各节点的出口 IP. 没测过的节点不在表里, 值为 null 表示测试失败.
+  Map<String, ExitIp?> get exits => _exits;
 
   /// 选中 "自动" 时内核实际使用的节点.
   Node? get autoPick =>
@@ -274,6 +282,28 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> testExits() async {
+    _testingExits = true;
+    _exits.clear();
+    notifyListeners();
+    final revision = _statusRevision;
+    await Future.wait([
+      for (final node in _nodes)
+        fetchExitIp(
+          proxyPort: exitProxyPort,
+          user: node.id,
+          password: _api.secret,
+        ).then((exit) {
+          // 测到一半断开了, 失败不是节点的问题.
+          if (revision != _statusRevision) return;
+          _exits[node.id] = exit;
+          notifyListeners();
+        }),
+    ]);
+    _testingExits = false;
+    notifyListeners();
+  }
+
   Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
     _subscriptions = subscriptions;
     return _prefs.setString(_subscriptionsKey, jsonEncode(subscriptions));
@@ -318,6 +348,7 @@ class AppState extends ChangeNotifier {
       _trafficHistory = const [];
       _autoPick = null;
       _delays.clear();
+      _exits.clear();
     }
     notifyListeners();
     if (status != VpnStatus.started) return;

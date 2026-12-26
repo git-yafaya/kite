@@ -26,7 +26,7 @@ class ConfigTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nodes = state.nodes;
-    final canTest = state.status == VpnStatus.started && !state.testing;
+    final connected = state.status == VpnStatus.started;
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -35,15 +35,17 @@ class ConfigTab extends StatelessWidget {
             child: PageHeader(
               '配置',
               actions: [
-                IconButton(
+                _TestButton(
+                  tooltip: '测出口 IP',
+                  icon: Icons.public_rounded,
+                  running: state.testingExits,
+                  onPressed: connected ? state.testExits : null,
+                ),
+                _TestButton(
                   tooltip: '测延迟',
-                  onPressed: canTest ? state.testDelays : null,
-                  icon: state.testing
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.bolt_rounded),
+                  icon: Icons.bolt_rounded,
+                  running: state.testing,
+                  onPressed: connected ? state.testDelays : null,
                 ),
                 IconButton(
                   tooltip: '添加节点',
@@ -94,8 +96,11 @@ class ConfigTab extends StatelessWidget {
         maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(240),
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        // 两行名称加一行说明的高度, 随系统字体一起放大.
-        mainAxisExtent: 32 + MediaQuery.textScalerOf(context).scale(62),
+        // 两行名称加一行说明 (测过出口再加一行) 的高度, 随系统字体一起放大.
+        mainAxisExtent:
+            32 +
+            MediaQuery.textScalerOf(context)
+                .scale(state.testingExits || state.exits.isNotEmpty ? 80 : 62),
       ),
       children: cards,
     ),
@@ -106,10 +111,39 @@ class ConfigTab extends StatelessWidget {
     detail: protocolName(node),
     delay: delayLabel(state, node.id),
     timedOut: delayTimedOut(state, node.id),
+    exit: exitLabel(state, node.id),
+    exitFailed: state.exits[node.id] == null,
     selected: state.selected == node.id,
     onTap: () => state.select(node.id),
     // 订阅节点刷新时会被覆盖, 改了也留不住.
     onEdit: node.subscriptionId == null ? () => onEdit(node) : null,
+  );
+}
+
+/// 测试进行中显示转圈, 不能重复点.
+class _TestButton extends StatelessWidget {
+  const _TestButton({
+    required this.tooltip,
+    required this.icon,
+    required this.running,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool running;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: running ? null : onPressed,
+    icon: running
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Icon(icon),
   );
 }
 
@@ -210,6 +244,8 @@ class _NodeCard extends StatelessWidget {
     required this.onTap,
     this.delay,
     this.timedOut = false,
+    this.exit,
+    this.exitFailed = false,
     this.onEdit,
   });
 
@@ -217,6 +253,8 @@ class _NodeCard extends StatelessWidget {
   final String detail;
   final String? delay;
   final bool timedOut;
+  final String? exit;
+  final bool exitFailed;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback? onEdit;
@@ -275,6 +313,20 @@ class _NodeCard extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (exit case final exit?)
+                  Text(
+                    exit,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: exitFailed
+                          ? colors.error
+                          : colors.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
               ],
             ),
           ),

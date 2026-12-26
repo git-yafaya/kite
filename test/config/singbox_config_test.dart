@@ -55,6 +55,26 @@ void main() {
     );
   });
 
+  test('查出口 IP 的入站要密码, 并按用户名走对应节点, 优先于其他规则', () {
+    final nodes = parseNodes('hy2://a@x.com\nhy2://b@y.com');
+    final config = buildConfig(
+      nodes: nodes,
+      selected: autoTag,
+      mode: RouteMode.direct,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+    );
+    final inbound = config['inbounds'][1];
+    expect(inbound['listen'], '127.0.0.1');
+    expect(inbound['users'], [
+      for (final node in nodes) {'username': node.id, 'password': 'secret'},
+    ]);
+    expect((config['route']['rules'] as List).take(2), [
+      for (final node in nodes)
+        {'inbound': inbound['tag'], 'auth_user': node.id, 'outbound': node.id},
+    ]);
+  });
+
   test('分应用: 仅选中时始终带上 Kite, 名单为空也不会变成全部走代理', () {
     Map<String, dynamic> tun(AppScope scope, Set<String> apps) => buildConfig(
       nodes: parseNodes('hy2://a@x.com'),

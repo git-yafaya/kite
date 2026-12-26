@@ -27,6 +27,13 @@ String? delayLabel(AppState state, String? id) {
   return delay == null ? '超时' : '$delay ms';
 }
 
+/// 没测过时返回 null.
+String? exitLabel(AppState state, String id) {
+  if (!state.exits.containsKey(id)) return null;
+  final exit = state.exits[id];
+  return exit == null ? '出口测试失败' : '${exit.country} ${exit.ip}';
+}
+
 String appScopeLabel(AppState state) => switch (state.appScope) {
   AppScope.all => '全部应用',
   AppScope.include => '仅 ${state.scopedApps.length} 个',

@@ -4,6 +4,9 @@ import 'node.dart';
 const proxyTag = 'proxy';
 const autoTag = 'auto';
 
+/// 查出口 IP 用的本机代理端口. 用户名填节点 id 就从那个节点出去, 密码与 clash_api 相同.
+const exitProxyPort = 9798;
+
 /// 名称与 sing-box clash_mode 的取值一致.
 enum RouteMode {
   rule('Rule'),
@@ -21,6 +24,7 @@ enum AppScope { all, include, exclude }
 /// Kite 自己始终在 "仅选中" 名单里: 名单为空时内核会当成不限制, 变成全部走代理.
 const _ownPackage = 'com.yafaya.kite';
 
+const _exitProxyTag = 'exit-in';
 const _directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
@@ -76,6 +80,16 @@ Map<String, dynamic> buildConfig({
           'include_package': [_ownPackage, ...scopedApps],
         if (appScope == AppScope.exclude) 'exclude_package': [...scopedApps],
       },
+      {
+        'type': 'mixed',
+        'tag': _exitProxyTag,
+        'listen': '127.0.0.1',
+        'listen_port': exitProxyPort,
+        'users': [
+          for (final tag in nodeTags)
+            {'username': tag, 'password': clashSecret},
+        ],
+      },
     ],
     'outbounds': [
       {
@@ -92,6 +106,8 @@ Map<String, dynamic> buildConfig({
     ],
     'route': {
       'rules': [
+        for (final tag in nodeTags)
+          {'inbound': _exitProxyTag, 'auth_user': tag, 'outbound': tag},
         {'action': 'sniff'},
         {
           'type': 'logical',

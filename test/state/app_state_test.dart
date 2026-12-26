@@ -143,7 +143,7 @@ void main() {
     expect(starts(), isEmpty);
     await state.setAppScope(AppScope.include, {'a', 'b'});
     final config = jsonDecode(starts().single.arguments as String) as Map;
-    expect(config['inbounds'].single['include_package'], contains('b'));
+    expect(config['inbounds'].first['include_package'], contains('b'));
     await state.setAppScope(AppScope.all, {'a', 'b'});
     await state.setAppScope(AppScope.all, {'a'});
     expect(starts(), hasLength(2));
@@ -161,7 +161,7 @@ void main() {
     await state.connect();
     expect(calls.single.method, 'start');
     final config = jsonDecode(calls.single.arguments as String) as Map;
-    expect(config['inbounds'].single['type'], 'tun');
+    expect(config['inbounds'].first['type'], 'tun');
   });
 
   test('未连接时改节点, 模式或分应用名单, 磁贴用的配置跟着更新, 删光后清除', () async {
@@ -179,7 +179,7 @@ void main() {
     await state.setAppScope(AppScope.include, {'app.a'});
     expect(calls.single.method, 'saveConfig');
     final scoped = jsonDecode(calls.single.arguments as String) as Map;
-    expect(scoped['inbounds'].single['include_package'], contains('app.a'));
+    expect(scoped['inbounds'].first['include_package'], contains('app.a'));
 
     calls.clear();
     await state.setMode(RouteMode.global);
