@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kite 界面稿</title>
+<!--
+  Kite 界面的 HTML 稿: 先在这里改界面, 定稿后再搬回 Flutter.
+  1px = Flutter 里的 1 个逻辑像素. 每段样式标了对应的 Dart 文件. 数据全是假的.
+-->
+<style>
+/* ---------- 配色: lib/ui/theme.dart, 只改每套的 3 个种子色 ---------- */
+:root {
+  --paper: #FAFBFB; --ink: #1E2A2F; --accent: #2A6B7C;
+  --page: color-mix(in oklab, var(--paper), var(--ink) 6%);
+  --card: var(--paper);
+  --tint: color-mix(in oklab, var(--card), var(--accent) 16%);
+  --hero: var(--accent); --on-hero: var(--paper);
+  --danger: color-mix(in oklab, #B5483A, var(--ink) 10%);
+  --shadow: var(--ink);
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --paper: #12181B; --ink: #E3E9EA; --accent: #6FB7C8;
+  --page: var(--paper);
+  --card: color-mix(in oklab, var(--paper), var(--ink) 8%);
+  --tint: color-mix(in oklab, var(--card), var(--accent) 20%);
+  --hero: color-mix(in oklab, var(--paper), var(--accent) 45%); --on-hero: var(--ink);
+  --danger: color-mix(in oklab, #B5483A, var(--ink) 55%);
+  --shadow: #000;
+  color-scheme: dark;
+}
+:root {
+  --raised: color-mix(in oklab, var(--card), var(--ink) 9%);
+  --border: color-mix(in oklab, var(--card), var(--ink) 16%);
+  --muted: color-mix(in oklab, var(--paper), var(--ink) 72%);
+  --radius: 24px;
+  --gap: 12px;
+  --time: 200ms;
+  --slide: cubic-bezier(.215, .61, .355, 1);
+}
+@media (prefers-reduced-motion: reduce) { :root { --time: 0ms; } }
+
+/* ---------- 基础 ---------- */
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+body {
+  min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  background: color-mix(in oklab, var(--page), var(--ink) 8%); color: var(--ink);
+  font: 400 16px/1.4 Roboto, "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; user-select: none; }
+button:disabled { cursor: default; }
+input, textarea { font: inherit; color: inherit; background: none; border: 0; outline: 0; width: 100%; padding: 0; resize: none; caret-color: var(--ink); }
+::placeholder { color: var(--muted); opacity: 1; }
+::selection { background: color-mix(in oklab, var(--card), var(--accent) 35%); }
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--card), var(--ink) 40%); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible { outline: 0; }
+[hidden] { display: none !important; }
+.ic { width: 24px; height: 24px; fill: currentColor; flex: none; display: block; }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.grow { flex: 1; min-width: 0; }
+.spin { width: 20px; height: 20px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+
+/* ---------- 手机外框, 不属于 App ---------- */
+.tools { display: flex; gap: 8px; }
+.tools button { padding: 6px 14px; border-radius: 99px; font-size: 13px; color: var(--muted); background: var(--card); }
+.phone { position: relative; width: 411px; height: 914px; overflow: hidden; border-radius: 44px; background: var(--page); box-shadow: 0 0 0 8px var(--raised), 0 24px 60px color-mix(in srgb, var(--shadow) 22%, transparent); }
+.status { position: absolute; inset: 0 0 auto; height: 24px; padding: 0 28px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 500; z-index: 1; pointer-events: none; }
+.gesture { position: absolute; left: 50%; bottom: 8px; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: var(--ink); z-index: 9; pointer-events: none; }
+@media (max-width: 600px) {
+  .tools, .status, .gesture { display: none; }
+  .phone { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; zoom: 1 !important; }
+  .phone .screen { padding-top: 0; }
+}
+
+/* ---------- 三个标签: home_page.dart ---------- */
+.pager { height: 100%; display: flex; transform: translateX(calc(var(--tab, 0) * -100%)); transition: transform var(--time) ease; }
+.screen { flex: 0 0 100%; height: 100%; overflow-y: auto; padding: 24px 0 0; scrollbar-width: none; overscroll-behavior: contain; }
+.body { padding: 8px 16px 116px; }
+.stack > * + * { margin-top: var(--gap); }
+
+/* 页面大标题: page_header.dart */
+.header { min-height: 64px; display: flex; align-items: center; padding-left: 4px; margin-right: -8px; }
+.header h1 { flex: 1; font-size: 26px; font-weight: 700; line-height: 1.2; }
+.header + * { margin-top: 0 !important; }
+.icon-btn { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); flex: none; }
+.icon-btn:disabled { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+
+/* ---------- 卡片: soft_card.dart, card_group.dart ---------- */
+.card { display: block; width: 100%; padding: 16px; border-radius: var(--radius); background: var(--card); box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px transparent; transition: background-color var(--time), box-shadow var(--time), transform var(--time); }
+button.card:active:not(:disabled), .card.tap:has(> .hit:active) { transform: scale(.98); }
+.card.on { background: var(--tint); box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px var(--accent); }
+.card-head { display: flex; align-items: center; gap: 8px; height: 20px; font-size: 14px; font-weight: 500; color: var(--muted); }
+button.card .card-head { height: 21px; }
+.card-head > .ic:first-child { width: 18px; height: 18px; }
+.card-head .end { display: flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 400; color: var(--ink); }
+.card-head .end .ic { width: 20px; height: 20px; color: var(--muted); }
+.group { padding: 0; overflow: hidden; }
+.group > * + * { margin-top: 1px; }
+.group > * + *::before { content: ""; position: absolute; inset: -1px 16px auto; height: 1px; background: var(--raised); }
+.group > * { position: relative; }
+.info { display: flex; padding: 16px; font-size: 15px; line-height: 22px; }
+.info span { color: var(--muted); }
+
+/* 分段选择: sliding_selector.dart */
+.seg { position: relative; display: flex; height: 48px; padding: 4px; border-radius: 24px; background: var(--page); }
+.seg.on-page { background: var(--card); }
+.seg::before { content: ""; position: absolute; inset: 4px auto 4px 4px; width: calc((100% - 8px) / var(--n, 3)); border-radius: 20px; background: var(--tint); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform var(--time) var(--slide); }
+.seg button { position: relative; flex: 1; text-align: center; border-radius: 20px; font-size: 15px; color: var(--muted); }
+.seg button[aria-checked="true"] { color: var(--accent); font-weight: 600; }
+.card-head + .seg { margin-top: 14px; }
+
+/* 按钮: theme.dart */
+.btn { min-width: 64px; height: 48px; padding: 0 12px; border-radius: 24px; font-weight: 600; text-align: center; }
+.btn.fill { padding: 0 24px; background: var(--accent); color: var(--paper); }
+.btn.danger { color: var(--danger); }
+.btn:disabled { opacity: .4; }
+
+/* ---------- 看板 ---------- */
+/* 连接卡片: connect_card.dart */
+.connect { display: flex; align-items: center; gap: 16px; padding: 20px; font-size: 26px; font-weight: 600; }
+.power { position: relative; width: 68px; height: 68px; flex: none; display: grid; place-items: center; color: var(--accent); }
+.power::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--tint); transition: background-color var(--time); }
+.power .ic { position: relative; width: 28px; height: 28px; }
+.power .ring { position: absolute; inset: 0; width: 68px; height: 68px; border-width: 2.5px; display: none; }
+[data-vpn="busy"] .power .ring { display: block; }
+[data-vpn="on"] .connect { background: var(--hero); color: var(--on-hero); }
+[data-vpn="on"] .power { color: var(--hero); }
+[data-vpn="on"] .power::before { background: var(--on-hero); }
+/* 当前节点: dashboard_tab.dart. 整张卡片可点, 延迟按钮浮在上面 */
+.tap { position: relative; }
+.hit { position: absolute; inset: 0; width: 100%; border-radius: var(--radius); }
+.current { padding-bottom: 6px; }
+.current .row { display: flex; align-items: center; min-height: 48px; font-size: 18px; font-weight: 600; }
+.current .delay { position: relative; height: 48px; padding-left: 16px; font-size: 15px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.current .delay.bad { color: var(--danger); }
+/* 网速: speed_card.dart */
+.speed { padding: 0; overflow: hidden; }
+.speed .top { padding: 16px 16px 8px; }
+.speed .values { display: flex; gap: 12px; margin-top: 12px; font-size: 18px; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.speed .values > * { flex: 1; color: var(--accent); }
+.speed .values > :last-child { color: var(--muted); }
+.speed small { font-size: 13px; }
+.speed svg { display: block; width: 100%; height: 112px; }
+
+/* ---------- 配置: config_tab.dart ---------- */
+.auto { display: flex; gap: 16px; padding: 20px 14px; font-size: 15px; line-height: 21px; font-weight: 600; }
+.auto span { flex: 1; text-align: right; font-size: 13px; font-weight: 400; color: var(--muted); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.node { height: 94px; padding: 0; }
+[data-exits] .node { height: 112px; }
+.node .in { height: 100%; padding: 14px; display: flex; flex-direction: column; pointer-events: none; position: relative; }
+.node b { flex: 1; font-size: 15px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.node.editable b { padding-right: 28px; }
+.node .meta { display: flex; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.node .meta strong { font-weight: 600; color: var(--accent); }
+.node .bad, .node .meta strong.bad { color: var(--danger); }
+.node .edit { position: absolute; top: 0; right: 0; }
+.node .edit .ic { width: 17px; height: 17px; }
+.sub-head { display: flex; align-items: center; padding-left: 4px; margin-right: -8px; font-size: 14px; font-weight: 500; color: var(--muted); }
+.sub-head .ic { width: 20px; height: 20px; }
+.sub-head + .grid { margin-top: 0; }
+
+/* 空状态: empty_state.dart, kite_mark.dart */
+.empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; color: var(--muted); }
+.kite { width: 96px; height: 96px; fill: none; stroke: var(--accent); stroke-width: .857; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- 底部导航: nav_bar.dart ---------- */
+.nav { position: absolute; left: 50%; bottom: 24px; width: 288px; height: 60px; margin-left: -144px; display: flex; border-radius: 30px; background: var(--card); border: 1px solid var(--raised); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 12%, transparent); z-index: 2; }
+.nav::before { content: ""; position: absolute; inset: 4px auto 4px 0; width: 86px; margin-left: 4px; border-radius: 25px; background: var(--tint); transform: translateX(calc(var(--tab, 0) * 96px)); transition: transform var(--time) var(--slide); }
+.nav button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 30px; font-size: 11px; line-height: 1.2; font-weight: 600; color: var(--muted); }
+.nav button[aria-selected="true"] { color: var(--accent); }
+.nav .ic { width: 22px; height: 22px; }
+
+/* ---------- 下一级页面 ---------- */
+.page { position: absolute; inset: 0; padding-top: 24px; background: var(--page); display: flex; flex-direction: column; z-index: 4; visibility: hidden; opacity: 0; transform: translateX(24px); transition: opacity var(--time), transform var(--time) var(--slide), visibility 0s var(--time); }
+.page.open { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+.appbar { height: 56px; display: flex; align-items: center; padding: 0 8px 0 4px; flex: none; }
+.appbar h2 { flex: 1; font-size: 18px; font-weight: 600; padding-left: 20px; }
+.appbar .icon-btn { color: var(--ink); }
+.page .body { flex: 1; overflow-y: auto; padding-bottom: 40px; scrollbar-width: none; }
+
+/* 分应用代理: app_scope_page.dart */
+.search { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-radius: var(--radius); background: var(--card); border: 1px solid transparent; }
+.search:focus-within { border-color: var(--border); }
+.search .ic { color: var(--muted); }
+.section { padding: 0 4px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--muted); }
+.list { padding: 8px 0; box-shadow: none; }
+.app { display: flex; align-items: center; gap: 16px; width: 100%; height: 56px; padding: 0 23px 0 16px; }
+.app i { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; font-style: normal; font-size: 15px; font-weight: 600; color: var(--muted); background: var(--raised); }
+.check { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; }
+.app[aria-checked="true"] .check { border-color: var(--accent); background: var(--accent); }
+.app[aria-checked="true"] .check::after { content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--paper); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* 日志: log_page.dart */
+.log { padding: 8px 16px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.log time { display: block; font-size: 12px; line-height: 17px; margin-bottom: 2px; color: var(--muted); }
+.log .warn, .log .error { font-weight: 600; color: var(--ink); }
+.log .error { color: var(--danger); }
+.hint { padding-top: 240px; text-align: center; color: var(--muted); }
+
+/* 编辑节点: node_page.dart */
+.field { display: block; padding: 12px 16px 10px; }
+.field:focus-within { background: var(--raised); }
+.field span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 2px; }
+.field input { height: 22px; display: block; }
+.toggle { display: flex; align-items: center; width: 100%; height: 56px; padding: 0 16px; }
+.switch { position: relative; width: 52px; height: 32px; border-radius: 16px; background: color-mix(in oklab, var(--card), var(--ink) 45%); transition: background-color var(--time); }
+.switch::after { content: ""; position: absolute; left: 8px; top: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); transition: transform var(--time), scale var(--time); }
+[aria-checked="true"] > .switch { background: var(--accent); }
+[aria-checked="true"] > .switch::after { transform: translateX(20px); scale: 1.5; }
+
+/* ---------- 弹窗和底部提示: dialogs.dart, messages.dart ---------- */
+.scrim { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 24px 40px; background: rgb(0 0 0 / .38); visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
+.scrim.open { visibility: visible; opacity: 1; transition-delay: 0s; }
+.dialog { width: 100%; padding: 24px; border-radius: var(--radius); background: var(--card); transform: scale(.96); transition: transform var(--time); }
+.scrim.open .dialog { transform: none; }
+.dialog h2 { font-size: 20px; line-height: 29px; font-weight: 600; }
+.dialog textarea { display: block; height: 126px; margin-top: 16px; padding: 14px 15px; border: 1px solid var(--border); border-radius: 16px; background: var(--page); line-height: 24px; }
+.dialog textarea:focus { border-color: color-mix(in oklab, var(--card), var(--ink) 40%); }
+.dialog textarea.bad { border-color: var(--danger); }
+.dialog p { padding: 4px 16px 0; font-size: 12px; color: var(--danger); }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.snack { position: absolute; inset: auto 16px 100px; z-index: 7; padding: 14px 16px; border-radius: 16px; background: var(--ink); color: var(--paper); font-size: 15px; visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
+.snack.open { visibility: visible; opacity: 1; transition-delay: 0s; }
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-power-settings-new" viewBox="0 0 24 24"><path d="M12 3C11.44 3 11.02 3.47 11.02 3.98V12C11.02 12.56 11.44 12.98 12 12.98C12.56 12.98 12.98 12.56 12.98 12V3.98C12.98 3.47 12.56 3 12 3ZM17.16 5.86C16.73 6.23 16.78 6.84 17.11 7.27C18.28 8.44 18.94 10.03 18.98 11.81C19.08 15.66 15.94 18.94 12.09 18.98C8.2 19.03 5.02 15.89 5.02 12C5.02 10.17 5.72 8.48 6.89 7.22C7.22 6.84 7.22 6.23 6.84 5.86C6.47 5.44 5.81 5.48 5.44 5.86C3.98 7.41 3.05 9.47 3 11.72C2.86 16.64 6.84 20.86 11.72 21C16.83 21.14 21 17.06 21 12C21 9.61 20.06 7.5 18.56 5.86C18.19 5.48 17.53 5.44 17.16 5.86Z"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M19.45 9.98C19.27 10.31 19.22 10.69 19.41 11.02C19.64 11.58 19.83 12.19 19.92 12.8C20.16 14.44 19.92 16.08 19.22 17.53C19.03 17.86 18.7 18.09 18.33 18.05H5.67C5.3 18.09 4.97 17.86 4.78 17.53C3.47 14.91 3.75 11.72 5.44 9.33C7.17 6.94 10.08 5.67 12.98 6.05C13.73 6.14 14.44 6.33 15.09 6.61C15.42 6.8 15.8 6.75 16.12 6.56C16.41 6.33 16.59 6 16.55 5.62C16.5 5.25 16.27 4.92 15.94 4.78C12 3.09 7.36 4.12 4.5 7.36C1.64 10.59 1.17 15.28 3.33 18.98C3.7 19.59 4.36 20.02 5.06 20.02H18.94C19.64 20.02 20.3 19.64 20.67 18.98C22.22 16.27 22.41 12.98 21.19 10.12C21.05 9.8 20.72 9.56 20.39 9.52C20.02 9.52 19.64 9.7 19.45 9.98ZM10.59 12.61C9.8 13.36 9.8 14.62 10.59 15.42C11.39 16.22 12.66 16.22 13.41 15.42L19.08 6.94L10.59 12.61Z"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M10.69 21C10.31 21 10.03 20.67 10.08 20.34L11.02 14.02H7.5C6.61 14.02 7.17 13.27 7.17 13.22C8.44 10.97 10.36 7.69 12.84 3.28C12.94 3.09 13.12 3 13.36 3C13.69 3 13.97 3.33 13.92 3.66L13.03 9.98H16.5C16.92 9.98 17.16 10.17 16.92 10.64C13.64 16.41 11.72 19.73 11.16 20.72C11.06 20.91 10.88 21 10.69 21Z"/></symbol>
+  <symbol id="i-public" viewBox="0 0 24 24"><path d="M12 2.02C6.47 2.02 2.02 6.47 2.02 12C2.02 17.53 6.47 21.98 12 21.98C17.53 21.98 21.98 17.53 21.98 12C21.98 6.47 17.53 2.02 12 2.02ZM11.02 19.92C7.03 19.45 3.98 16.08 3.98 12C3.98 11.39 4.08 10.78 4.22 10.22L9 15V15.98C9 17.11 9.89 18 11.02 18V19.92ZM17.91 17.39C17.62 16.59 16.92 15.98 15.98 15.98H15V12.98C15 12.47 14.53 12 14.02 12H8.02V9.98H9.98C10.55 9.98 11.02 9.56 11.02 9V6.98H12.98C14.11 6.98 15 6.09 15 5.02V4.59C17.95 5.77 20.02 8.67 20.02 12C20.02 14.06 19.22 15.98 17.91 17.39Z"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M18 12.98H12.98V18C12.98 18.56 12.56 18.98 12 18.98C11.44 18.98 11.02 18.56 11.02 18V12.98H6C5.44 12.98 5.02 12.56 5.02 12C5.02 11.44 5.44 11.02 6 11.02H11.02V6C11.02 5.44 11.44 5.02 12 5.02C12.56 5.02 12.98 5.44 12.98 6V11.02H18C18.56 11.02 18.98 11.44 18.98 12C18.98 12.56 18.56 12.98 18 12.98Z"/></symbol>
+  <symbol id="i-edit-outlined" viewBox="0 0 24 24"><path d="M14.06 9 15 9.94 5.91 18.98H5.02V18.09L14.06 9ZM17.67 3C17.39 3 17.16 3.09 16.97 3.28L15.14 5.11L18.89 8.86L20.72 7.03C21.09 6.66 21.09 6 20.72 5.62L18.38 3.28C18.19 3.09 17.91 3 17.67 3ZM14.06 6.19 3 17.25V21H6.75L17.81 9.94L14.06 6.19Z"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.28 6.7C8.91 7.08 8.91 7.73 9.28 8.11L13.17 12L9.28 15.89C8.91 16.27 8.91 16.92 9.28 17.3C9.7 17.67 10.31 17.67 10.69 17.3L15.28 12.7C15.7 12.33 15.7 11.67 15.28 11.3L10.69 6.7C10.31 6.33 9.7 6.33 9.28 6.7Z"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><path d="M3.98 8.02H8.02V3.98H3.98V8.02ZM9.98 20.02H14.02V15.98H9.98V20.02ZM3.98 20.02H8.02V15.98H3.98V20.02ZM3.98 14.02H8.02V9.98H3.98V14.02ZM9.98 14.02H14.02V9.98H9.98V14.02ZM15.98 3.98V8.02H20.02V3.98H15.98ZM9.98 8.02H14.02V3.98H9.98V8.02ZM15.98 14.02H20.02V9.98H15.98V14.02ZM15.98 20.02H20.02V15.98H15.98V20.02Z"/></symbol>
+  <symbol id="i-contrast" viewBox="0 0 24 24"><path d="M12 21.98C17.53 21.98 21.98 17.53 21.98 12C21.98 6.47 17.53 2.02 12 2.02C6.47 2.02 2.02 6.47 2.02 12C2.02 17.53 6.47 21.98 12 21.98ZM12.98 4.08C16.92 4.55 20.02 7.92 20.02 12C20.02 16.08 16.97 19.45 12.98 19.92V4.08Z"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M20.02 11.02H3.98C3.47 11.02 3 11.44 3 12C3 12.56 3.47 12.98 3.98 12.98H20.02C20.53 12.98 21 12.56 21 12C21 11.44 20.53 11.02 20.02 11.02ZM3.98 18H14.02C14.53 18 15 17.53 15 17.02C15 16.45 14.53 15.98 14.02 15.98H3.98C3.47 15.98 3 16.45 3 17.02C3 17.53 3.47 18 3.98 18ZM20.02 6H3.98C3.47 6 3 6.47 3 6.98V7.03C3 7.55 3.47 8.02 3.98 8.02H20.02C20.53 8.02 21 7.55 21 7.03V6.98C21 6.47 20.53 6 20.02 6Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M17.67 6.33C16.03 4.73 13.69 3.8 11.16 4.03C7.5 4.41 4.5 7.41 4.08 11.06C3.52 15.89 7.27 20.02 12 20.02C15.19 20.02 17.95 18.14 19.22 15.42C19.55 14.77 19.03 14.02 18.33 14.02C17.95 14.02 17.58 14.2 17.44 14.53C16.31 16.97 13.59 18.52 10.64 17.86C8.39 17.34 6.61 15.56 6.14 13.31C5.3 9.42 8.25 6 12 6C13.64 6 15.14 6.7 16.22 7.78L14.72 9.28C14.06 9.94 14.53 11.02 15.42 11.02H18.98C19.55 11.02 20.02 10.55 20.02 9.98V6.42C20.02 5.53 18.94 5.06 18.28 5.72L17.67 6.33Z"/></symbol>
+  <symbol id="i-delete-outline" viewBox="0 0 24 24"><path d="M6 18.98C6 20.11 6.89 21 8.02 21H15.98C17.11 21 18 20.11 18 18.98V9C18 7.92 17.11 6.98 15.98 6.98H8.02C6.89 6.98 6 7.92 6 9V18.98ZM9 9H15C15.56 9 15.98 9.47 15.98 9.98V18C15.98 18.56 15.56 18.98 15 18.98H9C8.44 18.98 8.02 18.56 8.02 18V9.98C8.02 9.47 8.44 9 9 9ZM15.52 3.98 14.81 3.28C14.62 3.09 14.34 3 14.11 3H9.89C9.66 3 9.38 3.09 9.19 3.28L8.48 3.98H6C5.44 3.98 5.02 4.45 5.02 5.02C5.02 5.53 5.44 6 6 6H18C18.56 6 18.98 5.53 18.98 5.02C18.98 4.45 18.56 3.98 18 3.98H15.52Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.52 14.02H14.72L14.44 13.73C15.61 12.33 16.27 10.41 15.89 8.39C15.42 5.62 13.12 3.38 10.31 3.05C6.09 2.53 2.53 6.09 3.05 10.31C3.38 13.12 5.62 15.42 8.39 15.89C10.41 16.27 12.33 15.61 13.73 14.44L14.02 14.72V15.52L18.23 19.73C18.66 20.16 19.31 20.16 19.73 19.73C20.16 19.36 20.16 18.66 19.73 18.28L15.52 14.02ZM9.52 14.02C7.03 14.02 5.02 12 5.02 9.52C5.02 7.03 7.03 5.02 9.52 5.02C12 5.02 14.02 7.03 14.02 9.52C14.02 12 12 14.02 9.52 14.02Z"/></symbol>
+  <symbol id="i-arrow-back" viewBox="0 0 24 24"><path d="M18.98 11.02H7.83L12.7 6.14C13.08 5.72 13.08 5.11 12.7 4.69C12.33 4.31 11.67 4.31 11.3 4.69L4.69 11.3C4.31 11.67 4.31 12.33 4.69 12.7L11.3 19.31C11.67 19.69 12.33 19.69 12.7 19.31C13.08 18.89 13.08 18.28 12.7 17.86L7.83 12.98H18.98C19.55 12.98 20.02 12.56 20.02 12C20.02 11.44 19.55 11.02 18.98 11.02Z"/></symbol>
+  <symbol id="i-space-dashboard" viewBox="0 0 24 24"><path d="M9 21H5.02C3.89 21 3 20.11 3 18.98V5.02C3 3.89 3.89 3 5.02 3H9C10.08 3 11.02 3.89 11.02 5.02V18.98C11.02 20.11 10.08 21 9 21ZM15 21H18.98C20.11 21 21 20.11 21 18.98V14.02C21 12.89 20.11 12 18.98 12H15C13.92 12 12.98 12.89 12.98 14.02V18.98C12.98 20.11 13.92 21 15 21ZM21 8.02V5.02C21 3.89 20.11 3 18.98 3H15C13.92 3 12.98 3.89 12.98 5.02V8.02C12.98 9.09 13.92 9.98 15 9.98H18.98C20.11 9.98 21 9.09 21 8.02Z"/></symbol>
+  <symbol id="i-dns" viewBox="0 0 24 24"><path d="M18.98 12.98H5.02C3.89 12.98 3 13.92 3 15V18.98C3 20.11 3.89 21 5.02 21H18.98C20.11 21 21 20.11 21 18.98V15C21 13.92 20.11 12.98 18.98 12.98ZM6.98 18.98C5.91 18.98 5.02 18.09 5.02 17.02C5.02 15.89 5.91 15 6.98 15C8.11 15 9 15.89 9 17.02C9 18.09 8.11 18.98 6.98 18.98ZM18.98 3H5.02C3.89 3 3 3.89 3 5.02V9C3 10.08 3.89 11.02 5.02 11.02H18.98C20.11 11.02 21 10.08 21 9V5.02C21 3.89 20.11 3 18.98 3ZM6.98 9C5.91 9 5.02 8.11 5.02 6.98C5.02 5.91 5.91 5.02 6.98 5.02C8.11 5.02 9 5.91 9 6.98C9 8.11 8.11 9 6.98 9Z"/></symbol>
+  <symbol id="i-dns-outlined" viewBox="0 0 24 24"><path d="M18.98 15V18.98H5.02V15H18.98ZM20.02 12.98H3.98C3.47 12.98 3 13.45 3 14.02V20.02C3 20.53 3.47 21 3.98 21H20.02C20.53 21 21 20.53 21 20.02V14.02C21 13.45 20.53 12.98 20.02 12.98ZM6.98 18.52C6.19 18.52 5.48 17.81 5.48 17.02C5.48 16.17 6.19 15.52 6.98 15.52C7.83 15.52 8.48 16.17 8.48 17.02C8.48 17.81 7.83 18.52 6.98 18.52ZM18.98 5.02V9H5.02V5.02H18.98ZM20.02 3H3.98C3.47 3 3 3.47 3 3.98V9.98C3 10.55 3.47 11.02 3.98 11.02H20.02C20.53 11.02 21 10.55 21 9.98V3.98C21 3.47 20.53 3 20.02 3ZM6.98 8.48C6.19 8.48 5.48 7.83 5.48 6.98C5.48 6.19 6.19 5.48 6.98 5.48C7.83 5.48 8.48 6.19 8.48 6.98C8.48 7.83 7.83 8.48 6.98 8.48Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M19.5 12C19.5 11.77 19.5 11.53 19.45 11.3L21.33 9.89C21.75 9.61 21.84 9.05 21.61 8.62L19.73 5.39C19.45 4.92 18.94 4.78 18.47 4.97L16.31 5.86C15.94 5.62 15.56 5.39 15.14 5.2L14.86 2.86C14.81 2.39 14.39 2.02 13.88 2.02H10.12C9.61 2.02 9.19 2.39 9.14 2.86L8.86 5.2C8.44 5.39 8.06 5.62 7.69 5.86L5.53 4.97C5.06 4.78 4.55 4.92 4.27 5.39L2.39 8.62C2.16 9.05 2.25 9.61 2.67 9.94L4.55 11.34C4.5 11.53 4.5 11.77 4.5 12C4.5 12.23 4.5 12.47 4.55 12.7L2.67 14.11C2.25 14.39 2.16 14.95 2.39 15.38L4.27 18.61C4.55 19.08 5.06 19.22 5.53 19.03L7.69 18.14C8.06 18.38 8.44 18.61 8.86 18.8L9.14 21.14C9.19 21.61 9.61 21.98 10.12 21.98H13.88C14.34 21.98 14.81 21.61 14.86 21.14L15.14 18.8C15.56 18.61 15.94 18.38 16.31 18.14L18.47 19.03C18.94 19.22 19.45 19.08 19.69 18.61L21.56 15.38C21.84 14.95 21.7 14.39 21.33 14.11L19.45 12.7C19.5 12.47 19.5 12.23 19.5 12ZM12.05 15.52C10.12 15.52 8.53 13.92 8.53 12C8.53 10.08 10.12 8.48 12.05 8.48C13.97 8.48 15.56 10.08 15.56 12C15.56 13.92 13.97 15.52 12.05 15.52Z"/></symbol>
+  <symbol id="i-alt-route" viewBox="0 0 24 24"><path d="M9.8 11.16 8.34 12.56C7.69 11.91 7.03 11.02 6.56 9.66L8.53 9.14C8.81 10.03 9.28 10.64 9.8 11.16ZM10.17 5.16 7.36 2.34C7.17 2.16 6.84 2.16 6.66 2.34L3.84 5.16C3.56 5.44 3.75 6 4.22 6H6C6.05 6.8 6.09 7.55 6.19 8.16L8.16 7.69C8.06 7.22 8.02 6.61 8.02 6H9.8C10.22 6 10.45 5.44 10.17 5.16ZM20.16 5.16 17.34 2.34C17.16 2.16 16.83 2.16 16.64 2.34L13.88 5.16C13.55 5.44 13.78 6 14.2 6H15.98C15.89 9.7 14.72 10.73 13.45 11.86C12.94 12.33 12.42 12.8 12 13.45C11.67 12.94 11.25 12.56 10.88 12.19L9.47 13.59C10.41 14.44 11.02 15.14 11.02 17.02V21C11.02 21.56 11.44 21.98 12 21.98C12.56 21.98 12.98 21.56 12.98 21V17.02C12.98 15 13.69 14.34 14.81 13.36C16.17 12.14 17.86 10.59 18 6H19.78C20.25 6 20.44 5.44 20.16 5.16Z"/></symbol>
+  <symbol id="i-blur-on" viewBox="0 0 24 24"><path d="M6 12.98C5.44 12.98 5.02 13.45 5.02 14.02C5.02 14.53 5.44 15 6 15C6.56 15 6.98 14.53 6.98 14.02C6.98 13.45 6.56 12.98 6 12.98ZM6 17.02C5.44 17.02 5.02 17.44 5.02 18C5.02 18.56 5.44 18.98 6 18.98C6.56 18.98 6.98 18.56 6.98 18C6.98 17.44 6.56 17.02 6 17.02ZM6 9C5.44 9 5.02 9.47 5.02 9.98C5.02 10.55 5.44 11.02 6 11.02C6.56 11.02 6.98 10.55 6.98 9.98C6.98 9.47 6.56 9 6 9ZM3 9.52C2.72 9.52 2.48 9.7 2.48 9.98C2.48 10.27 2.72 10.5 3 10.5C3.28 10.5 3.52 10.27 3.52 9.98C3.52 9.7 3.28 9.52 3 9.52ZM6 5.02C5.44 5.02 5.02 5.44 5.02 6C5.02 6.56 5.44 6.98 6 6.98C6.56 6.98 6.98 6.56 6.98 6C6.98 5.44 6.56 5.02 6 5.02ZM21 10.5C21.28 10.5 21.52 10.27 21.52 9.98C21.52 9.7 21.28 9.52 21 9.52C20.72 9.52 20.48 9.7 20.48 9.98C20.48 10.27 20.72 10.5 21 10.5ZM14.02 6.98C14.53 6.98 15 6.56 15 6C15 5.44 14.53 5.02 14.02 5.02C13.45 5.02 12.98 5.44 12.98 6C12.98 6.56 13.45 6.98 14.02 6.98ZM14.02 3.52C14.3 3.52 14.48 3.28 14.48 3C14.48 2.72 14.3 2.48 14.02 2.48C13.73 2.48 13.5 2.72 13.5 3C13.5 3.28 13.73 3.52 14.02 3.52ZM3 13.5C2.72 13.5 2.48 13.73 2.48 14.02C2.48 14.3 2.72 14.48 3 14.48C3.28 14.48 3.52 14.3 3.52 14.02C3.52 13.73 3.28 13.5 3 13.5ZM9.98 20.48C9.7 20.48 9.52 20.72 9.52 21C9.52 21.28 9.7 21.52 9.98 21.52C10.27 21.52 10.5 21.28 10.5 21C10.5 20.72 10.27 20.48 9.98 20.48ZM9.98 3.52C10.27 3.52 10.5 3.28 10.5 3C10.5 2.72 10.27 2.48 9.98 2.48C9.7 2.48 9.52 2.72 9.52 3C9.52 3.28 9.7 3.52 9.98 3.52ZM9.98 6.98C10.55 6.98 11.02 6.56 11.02 6C11.02 5.44 10.55 5.02 9.98 5.02C9.47 5.02 9 5.44 9 6C9 6.56 9.47 6.98 9.98 6.98ZM9.98 12.52C9.19 12.52 8.48 13.17 8.48 14.02C8.48 14.81 9.19 15.52 9.98 15.52C10.83 15.52 11.48 14.81 11.48 14.02C11.48 13.17 10.83 12.52 9.98 12.52ZM18 12.98C17.44 12.98 17.02 13.45 17.02 14.02C17.02 14.53 17.44 15 18 15C18.56 15 18.98 14.53 18.98 14.02C18.98 13.45 18.56 12.98 18 12.98ZM18 17.02C17.44 17.02 17.02 17.44 17.02 18C17.02 18.56 17.44 18.98 18 18.98C18.56 18.98 18.98 18.56 18.98 18C18.98 17.44 18.56 17.02 18 17.02ZM18 9C17.44 9 17.02 9.47 17.02 9.98C17.02 10.55 17.44 11.02 18 11.02C18.56 11.02 18.98 10.55 18.98 9.98C18.98 9.47 18.56 9 18 9ZM18 5.02C17.44 5.02 17.02 5.44 17.02 6C17.02 6.56 17.44 6.98 18 6.98C18.56 6.98 18.98 6.56 18.98 6C18.98 5.44 18.56 5.02 18 5.02ZM21 13.5C20.72 13.5 20.48 13.73 20.48 14.02C20.48 14.3 20.72 14.48 21 14.48C21.28 14.48 21.52 14.3 21.52 14.02C21.52 13.73 21.28 13.5 21 13.5ZM14.02 17.02C13.45 17.02 12.98 17.44 12.98 18C12.98 18.56 13.45 18.98 14.02 18.98C14.53 18.98 15 18.56 15 18C15 17.44 14.53 17.02 14.02 17.02ZM14.02 20.48C13.73 20.48 13.5 20.72 13.5 21C13.5 21.28 13.73 21.52 14.02 21.52C14.3 21.52 14.48 21.28 14.48 21C14.48 20.72 14.3 20.48 14.02 20.48ZM9.98 8.48C9.19 8.48 8.48 9.19 8.48 9.98C8.48 10.83 9.19 11.48 9.98 11.48C10.83 11.48 11.48 10.83 11.48 9.98C11.48 9.19 10.83 8.48 9.98 8.48ZM9.98 17.02C9.47 17.02 9 17.44 9 18C9 18.56 9.47 18.98 9.98 18.98C10.55 18.98 11.02 18.56 11.02 18C11.02 17.44 10.55 17.02 9.98 17.02ZM14.02 12.52C13.17 12.52 12.52 13.17 12.52 14.02C12.52 14.81 13.17 15.52 14.02 15.52C14.81 15.52 15.52 14.81 15.52 14.02C15.52 13.17 14.81 12.52 14.02 12.52ZM14.02 8.48C13.17 8.48 12.52 9.19 12.52 9.98C12.52 10.83 13.17 11.48 14.02 11.48C14.81 11.48 15.52 10.83 15.52 9.98C15.52 9.19 14.81 8.48 14.02 8.48Z"/></symbol>
+</svg>
+
+<div class="tools">
+  <button data-act="theme">浅色 / 深色</button>
+  <button data-act="empty">有节点 / 没有节点</button>
+</div>
+
+<div class="phone" id="phone" data-vpn="off">
+  <div class="status"><span>9:41</span><span>100%</span></div>
+
+  <div class="pager">
+    <!-- 看板 -->
+    <section class="screen" aria-label="看板">
+      <div class="body stack" data-has-nodes>
+        <div class="header"><h1>看板</h1></div>
+        <button class="card connect" data-act="connect">
+          <span class="grow" id="vpnText">未连接</span>
+          <span class="power"><span class="spin ring"></span><svg class="ic"><use href="#i-power-settings-new"/></svg></span>
+        </button>
+        <div class="card tap current">
+          <button class="hit" data-act="tab" data-i="1" aria-label="换节点"></button>
+          <div class="card-head"><svg class="ic"><use href="#i-dns-outlined"/></svg><span class="grow">节点</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></div>
+          <div class="row"><span class="grow ellipsis" id="currentName"></span><button class="delay" data-act="testDelays" id="currentDelay" hidden></button></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><svg class="ic"><use href="#i-alt-route"/></svg><span class="grow">模式</span></div>
+          <div class="seg" data-seg="mode" role="radiogroup" aria-label="模式"><button data-v="rule">规则</button><button data-v="global">全局</button><button data-v="direct">直连</button></div>
+        </div>
+        <div class="card speed" id="speed" hidden>
+          <div class="top">
+            <div class="card-head"><svg class="ic"><use href="#i-speed"/></svg><span class="grow">网速</span></div>
+            <div class="values"><span id="down"></span><span id="up"></span></div>
+          </div>
+          <svg viewBox="0 0 379 112" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".24"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs>
+            <path id="area" fill="url(#fade)"/>
+            <path id="upLine" fill="none" stroke="color-mix(in oklab, var(--card), var(--muted) 60%)" stroke-width="1.5"/>
+            <path id="downLine" fill="none" stroke="var(--accent)" stroke-width="2"/>
+          </svg>
+        </div>
+      </div>
+      <div class="empty" data-no-nodes></div>
+    </section>
+
+    <!-- 配置 -->
+    <section class="screen" aria-label="配置">
+      <div class="body stack" data-has-nodes>
+        <div class="header">
+          <h1>配置</h1>
+          <button class="icon-btn" data-act="testExits" id="exitBtn" aria-label="测出口 IP" title="测出口 IP"></button>
+          <button class="icon-btn" data-act="testDelays" id="delayBtn" aria-label="测延迟" title="测延迟"></button>
+          <button class="icon-btn" data-act="import" aria-label="添加节点" title="添加节点"><svg class="ic"><use href="#i-add"/></svg></button>
+        </div>
+        <button class="card auto" data-act="select" data-id="auto" id="autoCard">自动<span class="ellipsis" id="autoPick"></span></button>
+        <div class="grid" id="ownNodes"></div>
+        <div class="sub-head" data-sub><span class="grow ellipsis">sub.example.com</span>
+          <button class="icon-btn" data-act="refresh" aria-label="刷新订阅" title="刷新订阅"><svg class="ic"><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" data-act="deleteSub" aria-label="删除订阅" title="删除订阅"><svg class="ic"><use href="#i-delete-outline"/></svg></button></div>
+        <div class="grid" id="subNodes" data-sub></div>
+      </div>
+      <div class="empty" data-no-nodes></div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="screen" aria-label="设置">
+      <div class="body stack">
+        <div class="header"><h1>设置</h1></div>
+        <button class="card" data-act="open" data-page="scopePage"><span class="card-head"><svg class="ic"><use href="#i-apps"/></svg><span class="grow">分应用代理</span><span class="end"><span id="scopeText"></span><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
+        <div class="card">
+          <div class="card-head"><svg class="ic"><use href="#i-contrast"/></svg><span class="grow">外观</span></div>
+          <div class="seg" data-seg="look" role="radiogroup" aria-label="外观"><button data-v="system">跟随系统</button><button data-v="light">浅色</button><button data-v="dark">深色</button></div>
+        </div>
+        <button class="card" data-act="open" data-page="logPage"><span class="card-head"><svg class="ic"><use href="#i-notes"/></svg><span class="grow">日志</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
+        <div class="card group">
+          <div class="info"><div class="grow">Kite</div><span>1.0.0</span></div>
+          <div class="info"><div class="grow">sing-box 内核</div><span>1.14.11</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="nav" role="tablist">
+    <button role="tab" data-act="tab" data-i="0"><svg class="ic"><use href="#i-space-dashboard"/></svg>看板</button>
+    <button role="tab" data-act="tab" data-i="1"><svg class="ic"><use href="#i-dns"/></svg>配置</button>
+    <button role="tab" data-act="tab" data-i="2"><svg class="ic"><use href="#i-settings"/></svg>设置</button>
+  </nav>
+
+  <!-- 分应用代理 -->
+  <section class="page" id="scopePage">
+    <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2>分应用代理</h2></div>
+    <div class="body stack">
+      <div class="seg on-page" data-seg="scope" role="radiogroup" aria-label="范围"><button data-v="all">全部</button><button data-v="include">仅选中</button><button data-v="exclude">排除选中</button></div>
+      <div class="stack" id="scopeList">
+        <label class="search"><svg class="ic"><use href="#i-search"/></svg><input id="appSearch" placeholder="搜索" autocomplete="off" spellcheck="false"></label>
+        <div class="stack" id="apps"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 日志 -->
+  <section class="page" id="logPage">
+    <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2>日志</h2></div>
+    <div class="body stack">
+      <div class="seg on-page" data-seg="level" role="radiogroup" aria-label="级别"><button data-v="0">全部</button><button data-v="1">警告和错误</button><button data-v="2">仅错误</button></div>
+      <div id="logs"></div>
+    </div>
+  </section>
+
+  <!-- 新建和编辑节点 -->
+  <section class="page" id="nodePage">
+    <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2 id="nodeTitle"></h2><button class="btn" data-act="saveNode">保存</button></div>
+    <div class="body stack">
+      <div class="card group"><label class="field"><span>名称</span><input id="fName"></label></div>
+      <div class="card group">
+        <label class="field"><span>服务器地址</span><input id="fServer"></label>
+        <label class="field"><span>端口</span><input id="fPort" placeholder="443 或 443,5000-6000"></label>
+        <label class="field"><span>密码</span><input id="fPassword"></label>
+        <label class="field"><span>SNI</span><input id="fSni"></label>
+        <button class="toggle" role="switch" aria-checked="false" data-act="toggle"><span class="grow">跳过证书验证</span><span class="switch"></span></button>
+      </div>
+      <div class="card">
+        <div class="card-head"><svg class="ic"><use href="#i-blur-on"/></svg><span class="grow">混淆</span></div>
+        <div class="seg" data-seg="obfs" role="radiogroup" aria-label="混淆"><button data-v="none">无</button><button data-v="salamander">Salamander</button><button data-v="gecko">Gecko</button></div>
+      </div>
+      <div class="card group" id="obfsFields">
+        <label class="field"><span>混淆密码</span><input value="demo"></label>
+        <label class="field" data-gecko><span>最小包大小</span><input placeholder="512"></label>
+        <label class="field" data-gecko><span>最大包大小</span><input placeholder="1200"></label>
+      </div>
+      <button class="btn danger" style="width:100%" data-act="deleteNode" id="deleteNode">删除节点</button>
+    </div>
+  </section>
+
+  <!-- 添加节点 -->
+  <div class="scrim" id="importDialog"><div class="dialog" role="dialog" aria-label="添加节点">
+    <h2>添加节点</h2>
+    <textarea id="importText" placeholder="分享链接、订阅地址或 JSON" spellcheck="false"></textarea>
+    <p id="importError" hidden></p>
+    <div class="actions"><button class="btn" data-act="manual">手动填写</button><button class="btn fill" data-act="doImport">导入</button></div>
+  </div></div>
+
+  <!-- 确认删除 -->
+  <div class="scrim" id="confirmDialog"><div class="dialog" role="dialog" aria-label="确认删除">
+    <h2 id="confirmTitle"></h2>
+    <div class="actions"><button class="btn" data-act="back">取消</button><button class="btn danger" data-act="confirm">删除</button></div>
+  </div></div>
+
+  <div class="snack" id="snack" role="status"></div>
+  <div class="gesture"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id), all = (q, el = document) => [...el.querySelectorAll(q)];
+const phone = $('phone');
+const icon = name => `<svg class="ic"><use href="#i-${name}"/></svg>`;
+const esc = text => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/* ---------- 假数据 ---------- */
+const demoNodes = () => [
+  { id: 'a', name: '东京 01', type: 'Hysteria2', ms: 68, exit: 'JP 203.0.113.5' },
+  { id: 'b', name: '新加坡 02', type: 'Hysteria2', ms: 94, exit: 'SG 203.0.113.18' },
+  { id: 'c', name: '香港 A', type: 'VLESS', ms: 52, exit: 'HK 198.51.100.7', sub: true },
+  { id: 'd', name: '洛杉矶 B', type: 'VLESS', ms: 171, exit: 'US 198.51.100.23', sub: true },
+  { id: 'e', name: '大阪 备用', type: 'VLESS', ms: null, exit: null, sub: true },
+];
+const userApps = ['浏览器', '地图', '视频', '音乐', '邮件', '笔记'];
+const systemApps = ['电话', '短信', '日历', '时钟', '相机', '设置'];
+const demoLogs = [
+  [0, 'inbound/tun[tun-in]: inbound connection to example.com:443'],
+  [0, 'outbound/hysteria2[a]: outbound connection to example.com:443'],
+  [0, 'inbound/tun[tun-in]: inbound DNS packet from 172.19.0.1:52067'],
+  [1, 'dns: exchange failed for example.net: timeout'],
+  [0, 'router: match[6] rule_set=geosite-cn => direct'],
+  [2, 'outbound/vless[e]: dial tcp 198.51.100.9:443: i/o timeout'],
+];
+
+/* ---------- 状态 ---------- */
+const state = {
+  tab: 0, vpn: 'off', nodes: demoNodes(), selected: 'auto', delays: {}, exits: {}, testing: false, exiting: false,
+  seg: { mode: 'rule', look: 'system', scope: 'all', level: '0', obfs: 'none' },
+  picked: new Set(), logs: [], traffic: [], editing: null,
+};
+const layers = []; // 打开的页面和弹窗, 最后一个在最上面
+const dark = matchMedia('(prefers-color-scheme: dark)');
+
+/* ---------- 画界面 ---------- */
+function render() {
+  const { nodes, vpn, selected, delays, exits, seg } = state, on = vpn === 'on';
+  document.documentElement.dataset.theme = seg.look === 'system' ? (dark.matches ? 'dark' : 'light') : seg.look;
+  phone.style.setProperty('--tab', state.tab);
+  phone.dataset.vpn = vpn === 'on' || vpn === 'off' ? vpn : 'busy';
+  phone.toggleAttribute('data-exits', state.exiting || Object.keys(exits).length > 0);
+  all('.nav button').forEach((b, i) => b.setAttribute('aria-selected', i === state.tab));
+  all('[data-has-nodes]').forEach(e => e.hidden = !nodes.length);
+  all('[data-no-nodes]').forEach(e => e.hidden = nodes.length > 0);
+  all('[data-sub]').forEach(e => e.hidden = !nodes.some(n => n.sub));
+  all('.seg').forEach(e => {
+    const buttons = all('button', e), value = seg[e.dataset.seg];
+    e.style.setProperty('--n', buttons.length);
+    e.style.setProperty('--i', buttons.findIndex(b => b.dataset.v === value));
+    buttons.forEach(b => { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', b.dataset.v === value); });
+  });
+
+  // 看板
+  $('vpnText').textContent = { off: '未连接', starting: '正在连接', on: '已连接', stopping: '正在断开' }[vpn];
+  const best = on ? nodes.filter(n => delays[n.id] ?? true).sort((x, y) => (x.ms ?? 1e9) - (y.ms ?? 1e9))[0] : null;
+  const active = selected === 'auto' ? best : nodes.find(n => n.id === selected);
+  $('currentName').textContent = selected === 'auto' ? (active ? `自动 · ${active.name}` : '自动') : active?.name ?? '';
+  const delay = active && active.id in delays ? delays[active.id] : undefined;
+  $('currentDelay').hidden = !on;
+  $('currentDelay').textContent = state.testing ? '测试中' : delay === undefined ? '测延迟' : delay === null ? '超时' : `${delay} ms`;
+  $('currentDelay').classList.toggle('bad', delay === null);
+  $('speed').hidden = !on;
+
+  // 配置
+  $('exitBtn').innerHTML = state.exiting ? '<span class="spin"></span>' : icon('public');
+  $('delayBtn').innerHTML = state.testing ? '<span class="spin"></span>' : icon('bolt');
+  $('exitBtn').disabled = !on || state.exiting;
+  $('delayBtn').disabled = $('currentDelay').disabled = !on || state.testing;
+  $('autoCard').classList.toggle('on', selected === 'auto');
+  $('autoPick').textContent = best?.name ?? '选最快的节点';
+  const card = n => `<div class="card tap node ${n.id === selected ? 'on' : ''} ${n.sub ? '' : 'editable'}">
+    <button class="hit" data-act="select" data-id="${n.id}" aria-label="${esc(n.name)}"></button>
+    <div class="in"><b>${esc(n.name)}</b>
+      <div class="meta"><span class="grow ellipsis">${n.type}</span>${n.id in delays ? `<strong class="${delays[n.id] === null ? 'bad' : ''}">${delays[n.id] === null ? '超时' : delays[n.id] + ' ms'}</strong>` : ''}</div>
+      ${n.id in exits ? `<div class="meta ${exits[n.id] ? '' : 'bad'}">${exits[n.id] ?? '出口测试失败'}</div>` : ''}</div>
+    ${n.sub ? '' : `<button class="icon-btn edit" data-act="edit" data-id="${n.id}" aria-label="编辑 ${esc(n.name)}">${icon('edit-outlined')}</button>`}</div>`;
+  $('ownNodes').innerHTML = nodes.filter(n => !n.sub).map(card).join('');
+  $('subNodes').innerHTML = nodes.filter(n => n.sub).map(card).join('');
+
+  // 设置和下一级页面
+  $('scopeText').textContent = { all: '全部应用', include: `仅 ${state.picked.size} 个`, exclude: `排除 ${state.picked.size} 个` }[seg.scope];
+  $('scopeList').hidden = seg.scope === 'all';
+  $('obfsFields').hidden = seg.obfs === 'none';
+  all('[data-gecko]').forEach(e => e.hidden = seg.obfs !== 'gecko');
+  renderApps(); renderLogs();
+}
+
+function renderApps() {
+  const query = $('appSearch').value.trim().toLowerCase();
+  const list = (title, names) => {
+    names = names.filter(name => name.toLowerCase().includes(query));
+    return names.length ? `${title ? `<div class="section">${title}</div>` : ''}<div class="card list">${names.map(name => `<button class="app" role="checkbox" aria-checked="${state.picked.has(name)}" data-act="pick" data-id="${name}"><i>${name[0]}</i><span class="grow ellipsis">${name}</span><span class="check"></span></button>`).join('')}</div>` : '';
+  };
+  $('apps').innerHTML = list('', userApps) + list('系统应用', systemApps);
+}
+
+function renderLogs() {
+  const rows = state.logs.filter(l => l.level >= +state.seg.level);
+  $('logs').innerHTML = rows.length
+    ? `<div class="card list">${rows.map(l => `<div class="log"><time>${l.time}&ensp;<span class="${['', 'warn', 'error'][l.level]}">${['信息', '警告', '错误'][l.level]}</span></time>${esc(l.text)}</div>`).join('')}</div>`
+    : `<div class="hint">${state.vpn === 'on' ? '暂无日志' : '连接后可查看日志'}</div>`;
+}
+
+/* 曲线算法与 speed_card.dart 相同: 60 个点, 纵轴至少 32 KB/s */
+function renderSpeed() {
+  const W = 379, H = 112, N = 60, base = H - 14, data = state.traffic, start = N - data.length, step = W / (N - 1);
+  const peak = Math.max(32 * 1024, ...data.flatMap(d => [d.up, d.down]));
+  const curve = key => {
+    const y = i => i < start ? base : base - (base - 2) * data[i - start][key] / peak;
+    let d = `M0 ${y(0)}`;
+    for (let i = 1; i < N - 1; i++) d += `Q${i * step} ${y(i)} ${(i + .5) * step} ${(y(i) + y(i + 1)) / 2}`;
+    return d + `L${W} ${y(N - 1)}`;
+  };
+  const speed = bytes => { const u = ['B/s', 'KB/s', 'MB/s']; let i = 0, v = bytes; while (v >= 1024 && i < 2) { v /= 1024; i++; } return `${i ? v.toFixed(1) : v} <small>${u[i]}</small>`; };
+  const now = data.at(-1) ?? { up: 0, down: 0 };
+  $('down').innerHTML = '↓ ' + speed(now.down); $('up').innerHTML = '↑ ' + speed(now.up);
+  $('downLine').setAttribute('d', curve('down')); $('upLine').setAttribute('d', curve('up'));
+  $('area').setAttribute('d', curve('down') + `L${W} ${H}L0 ${H}Z`);
+}
+
+/* ---------- 操作 ---------- */
+const open = id => { $(id).classList.add('open'); layers.push(id); };
+const back = () => { const id = layers.pop(); if (id) $(id).classList.remove('open'); };
+let snackTimer, onConfirm;
+const snack = text => { $('snack').textContent = text; $('snack').classList.add('open'); clearTimeout(snackTimer); snackTimer = setTimeout(() => $('snack').classList.remove('open'), 3000); };
+const ask = (name, done) => { $('confirmTitle').textContent = `删除「${name}」？`; onConfirm = done; open('confirmDialog'); };
+const later = (ms, fn) => setTimeout(() => { fn(); render(); }, ms);
+const dropGone = () => { if (state.selected !== 'auto' && !state.nodes.some(n => n.id === state.selected)) state.selected = 'auto'; if (!state.nodes.length) disconnect(); };
+const disconnect = () => Object.assign(state, { vpn: 'off', delays: {}, exits: {}, testing: false, exiting: false, traffic: [], logs: [] });
+
+/** 逐个出结果, 断开后丢弃. */
+function runTest(flag, result, read) {
+  state[flag] = true; state[result] = {};
+  const target = state[result];
+  state.nodes.forEach((n, i) => later(400 + i * 250, () => target[n.id] = read(n)));
+  later(500 + state.nodes.length * 250, () => { if (state[result] === target) state[flag] = false; });
+}
+
+function openNode(node) {
+  state.editing = node;
+  $('nodeTitle').textContent = node ? '编辑节点' : '新建节点';
+  $('fName').value = node?.name ?? ''; $('fServer').value = node ? 'node.example.com' : ''; $('fPort').value = node ? '443' : '';
+  $('fPassword').value = node ? 'demo' : ''; $('fSni').value = node ? 'node.example.com' : '';
+  $('deleteNode').hidden = !node; state.seg.obfs = node ? 'gecko' : 'none';
+  open('nodePage');
+}
+
+const acts = {
+  theme: () => state.seg.look = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark',
+  empty: () => { state.nodes = state.nodes.length ? [] : demoNodes(); dropGone(); },
+  tab: b => state.tab = +b.dataset.i,
+  connect() {
+    if (state.vpn === 'off') { state.vpn = 'starting'; later(900, () => { state.vpn = 'on'; renderSpeed(); }); }
+    else if (state.vpn === 'on') { state.vpn = 'stopping'; later(500, disconnect); }
+  },
+  select: b => state.selected = b.dataset.id,
+  testDelays: () => runTest('testing', 'delays', n => n.ms),
+  testExits: () => runTest('exiting', 'exits', n => n.exit),
+  import() { $('importText').value = ''; $('importError').hidden = true; $('importText').classList.remove('bad'); open('importDialog'); setTimeout(() => $('importText').focus(), 50); },
+  doImport() {
+    const text = $('importText').value.trim(), ok = /^(hy2|hysteria2|vless):\/\//.test(text), sub = /^https?:\/\//.test(text);
+    if (!ok && !sub) { $('importError').textContent = '链接格式有误'; $('importError').hidden = false; $('importText').classList.add('bad'); return; }
+    if (sub) { if (!state.nodes.some(n => n.sub)) state.nodes.push(...demoNodes().filter(n => n.sub)); snack('订阅已更新'); }
+    else state.nodes.push({ id: 'n' + Date.now(), name: decodeURIComponent(text.split('#')[1] ?? '新节点'), type: text.startsWith('vless') ? 'VLESS' : 'Hysteria2', ms: 88, exit: 'JP 203.0.113.40' });
+    back();
+  },
+  manual() { back(); openNode(null); },
+  edit: b => openNode(state.nodes.find(n => n.id === b.dataset.id)),
+  saveNode() {
+    const name = $('fName').value.trim() || $('fServer').value.trim() || '新节点';
+    if (state.editing) state.editing.name = name;
+    else state.nodes.push({ id: 'n' + Date.now(), name, type: 'Hysteria2', ms: 88, exit: 'JP 203.0.113.40' });
+    back();
+  },
+  deleteNode: () => ask(state.editing.name, () => { back(); state.nodes = state.nodes.filter(n => n !== state.editing); dropGone(); }),
+  deleteSub: () => ask('sub.example.com', () => { state.nodes = state.nodes.filter(n => !n.sub); dropGone(); }),
+  confirm() { back(); onConfirm(); },
+  refresh: () => snack('订阅已更新'),
+  open: b => open(b.dataset.page),
+  back,
+  toggle: b => b.setAttribute('aria-checked', b.getAttribute('aria-checked') !== 'true'),
+  pick: b => state.picked.has(b.dataset.id) ? state.picked.delete(b.dataset.id) : state.picked.add(b.dataset.id),
+};
+
+document.addEventListener('click', event => {
+  const target = event.target;
+  if (target.classList.contains('scrim')) return back();
+  const option = target.closest('.seg button');
+  if (option) state.seg[option.parentElement.dataset.seg] = option.dataset.v;
+  const button = target.closest('[data-act]');
+  if (button) acts[button.dataset.act](button);
+  if (option || button) render();
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape') back(); });
+$('appSearch').addEventListener('input', renderApps);
+dark.addEventListener('change', render);
+
+// 每秒一条假流量和假日志
+let tick = 0, level = 0;
+setInterval(() => {
+  if (state.vpn !== 'on') return;
+  if (Math.random() < .2) level = Math.random() * 2.4e6;
+  const down = Math.round(level * (.7 + Math.random() * .5) + Math.random() * 3e4);
+  state.traffic = [...state.traffic, { down, up: Math.round(down * .08 + Math.random() * 2e4) }].slice(-60);
+  renderSpeed();
+  const [lv, text] = demoLogs[tick++ % demoLogs.length];
+  state.logs = [{ level: lv, text, time: new Date().toTimeString().slice(0, 8) }, ...state.logs].slice(0, 500);
+  renderLogs();
+}, 1000);
+
+all('.empty').forEach(e => e.innerHTML = `<svg class="kite" viewBox="0 0 24 24"><path d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73ZM22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></svg><span>还没有节点</span><button class="btn fill" data-act="import">添加节点</button>`);
+// 窗口比手机矮时整体缩小
+const fit = () => phone.style.zoom = Math.min(1, (innerHeight - 90) / 930);
+addEventListener('resize', fit); fit();
+render();
+</script>
+</body>
+</html>
