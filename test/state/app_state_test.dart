@@ -234,6 +234,111 @@ void main() {
     expect(launchJson(starts().single), isNot(contains('ads-all')));
   });
 
+  test('启动时连改规则和应用名单，只用最终配置重载一次，启动本身已保存', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    calls.clear();
+    statusSink.success('starting');
+    await pumpEventQueue();
+    final changes = [
+      state.setBlockAds(true),
+      state.setAppScope(AppScope.include, {'app.demo'}),
+      state.saveSiteRule(const SiteRule(site: 'demo.example', direct: true)),
+    ];
+    await pumpEventQueue();
+    expect(starts(), isEmpty);
+    statusSink.success('started');
+    await Future.wait(changes);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(calls.map((c) => c.method), ['start']);
+    final config = launchConfig(starts().single);
+    expect(config['inbounds'].first['include_package'], contains('app.demo'));
+    expect(jsonEncode(config['route']), contains('demo.example'));
+    expect(jsonEncode(config['route']), contains('ads-all'));
+  });
+
+  test('启动期间删光节点，启动结束后会停止并清除磁贴配置', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    statusSink.success('starting');
+    await pumpEventQueue();
+    calls.clear();
+    final removing = state.removeNode(state.nodes.single.id);
+    await pumpEventQueue();
+    statusSink.success('started');
+    await removing;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(calls.map((c) => c.method), ['clearConfig', 'stop']);
+  });
+
+  test('重载尚未发出 starting 时继续改设置，不并发启动也不丢最后一次修改', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    statusSink.success('started');
+    await pumpEventQueue();
+    calls.clear();
+    final release = Completer<void>();
+    final first = Completer<void>();
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      calls.add(call);
+      if (call.method == 'start' && !first.isCompleted) {
+        first.complete();
+        await release.future;
+      }
+      return null;
+    });
+    final enabling = state.setBlockAds(true);
+    await first.future;
+    final disabling = state.setBlockAds(false);
+    await pumpEventQueue();
+    expect(starts(), hasLength(1));
+    statusSink.success('starting');
+    await pumpEventQueue();
+    statusSink.success('started');
+    release.complete();
+    await Future.wait([enabling, disabling]);
+    expect(calls.map((c) => c.method), ['start', 'start']);
+    expect(launchJson(starts().first), contains('ads-all'));
+    expect(launchJson(starts().last), isNot(contains('ads-all')));
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+  });
+
+  test('启动中只改模式和选择，结束后通过 clash_api 切换，不重载', () async {
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    addTearDown(() => server.close(force: true));
+    final applied = <String, Object?>{};
+    server.listen((r) async {
+      final body = await utf8.decodeStream(r);
+      if (body.isNotEmpty) applied[r.uri.path] = jsonDecode(body);
+      if (r.uri.path == '/connections') {
+        r.response.write('{"uploadTotal":0,"downloadTotal":0}');
+      }
+      await r.response.close();
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    final id = state.nodes.single.id;
+    calls.clear();
+    statusSink.success('starting');
+    await pumpEventQueue();
+    final changes = [state.select(id), state.setMode(RouteMode.direct)];
+    await pumpEventQueue();
+    statusSink.success('started');
+    await Future.wait(changes);
+    expect(calls.map((c) => c.method), ['saveConfig']);
+    expect(applied['/configs'], {'mode': 'Direct'});
+    expect(applied['/proxies/proxy'], {'name': id});
+  });
+
   test('打开时自动连接: 开了开关, 有节点且未连接才连', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);
@@ -415,8 +520,13 @@ void main() {
     statusSink.success('starting');
     await pumpEventQueue();
     expect(state.delays, {id: 42});
-    await state.saveNode(state.nodes.single);
+    final saving = state.saveNode(state.nodes.single);
+    await pumpEventQueue();
     expect(state.delays, isEmpty);
+    // 未完成的启动会延后配置写入。模拟这次启动中止后仍应保存。
+    statusSink.success('stopped');
+    await saving;
+    expect(calls.last.method, 'saveConfig');
     state.dispose();
   });
 

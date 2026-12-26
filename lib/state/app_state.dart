@@ -19,6 +19,7 @@ import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
 import 'flow_log.dart';
 import 'node_tests.dart';
+import 'vpn_controller.dart';
 
 export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
 export '../core/exit_ip.dart' show ExitIp;
@@ -126,10 +127,7 @@ class AppState extends ChangeNotifier {
   bool _connectOnLaunch;
   bool _hiddenFromRecents;
   final ValueNotifier<Appearance> _appearance;
-  VpnStatus _status = VpnStatus.stopped;
-
-  /// 收到平台侧的第一个状态后完成, 在那之前 [_status] 只是初值.
-  final _statusKnown = Completer<void>();
+  late final _controller = VpnController(_vpn, _api, _launchConfig);
 
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
   int _statusRevision = 0;
@@ -148,7 +146,7 @@ class AppState extends ChangeNotifier {
   /// 选中的节点 id, 或 [autoTag].
   String get selected => _selected;
   RouteMode get mode => _mode;
-  VpnStatus get status => _status;
+  VpnStatus get status => _controller.status;
 
   AppScope get appScope => _appScope;
 
@@ -189,38 +187,37 @@ class AppState extends ChangeNotifier {
   Node? get autoPick =>
       _nodes.where((node) => node.id == _autoPick).firstOrNull;
 
-  Future<void> connect() => _vpn.start(_configJson(), _nodeNames());
+  Future<void> connect() => _controller.apply(VpnChange.connect);
 
   /// 界面显示后调用一次, 按设置自动连接.
   Future<void> launched() async {
-    await _statusKnown.future;
-    if (_connectOnLaunch && _nodes.isNotEmpty && _status == VpnStatus.stopped) {
+    await _controller.statusKnown;
+    if (_connectOnLaunch && _nodes.isNotEmpty && status == VpnStatus.stopped) {
       await connect();
     }
   }
 
-  Map<String, String> _nodeNames() => {
-    for (final node in _nodes) node.id: node.name,
-  };
-
-  String _configJson() => jsonEncode(
-    buildConfig(
-      nodes: _nodes,
-      selected: _selected,
+  LaunchConfig? _launchConfig() {
+    if (_nodes.isEmpty) return null;
+    return (
+      json: jsonEncode(
+        buildConfig(
+          nodes: _nodes,
+          selected: _selected,
+          mode: _mode,
+          clashAddress: _clashAddress,
+          clashSecret: _api.secret,
+          appScope: _appScope,
+          scopedApps: _scopedApps,
+          siteRules: _siteRules,
+          blockAds: _blockAds,
+        ),
+      ),
+      names: {for (final node in _nodes) node.id: node.name},
       mode: _mode,
-      clashAddress: _clashAddress,
-      clashSecret: _api.secret,
-      appScope: _appScope,
-      scopedApps: _scopedApps,
-      siteRules: _siteRules,
-      blockAds: _blockAds,
-    ),
-  );
-
-  /// 控制中心开关和开机启动不经过 App, 写进内核配置的设置变动后都要调一次, 让它们用上最新的.
-  Future<void> _saveLaunchConfig() => _nodes.isEmpty
-      ? _vpn.clearConfig()
-      : _vpn.saveConfig(_configJson(), _nodeNames());
+      selected: _selected,
+    );
+  }
 
   Future<void> disconnect() => _vpn.stop();
 
@@ -248,8 +245,7 @@ class AppState extends ChangeNotifier {
     _mode = mode;
     notifyListeners();
     await _prefs.setString(_modeKey, mode.name);
-    await _saveLaunchConfig();
-    if (_status == VpnStatus.started) await _api.setMode(mode.clashName);
+    await _controller.apply(VpnChange.mode);
   }
 
   Future<List<InstalledApp>> installedApps() => _installedApps.list();
@@ -260,16 +256,13 @@ class AppState extends ChangeNotifier {
     final sameApps = setEquals(apps, _scopedApps);
     if (scope == _appScope && sameApps) return;
     // 一直是 "全部" 时名单不起作用, 不用重载内核.
-    final reload =
-        _status == VpnStatus.started &&
-        (scope != _appScope || scope != AppScope.all);
+    final reload = scope != _appScope || scope != AppScope.all;
     _appScope = scope;
     _scopedApps = apps;
     notifyListeners();
     await _prefs.setString(_appScopeKey, scope.name);
     await _prefs.setStringList(_scopedAppsKey, [...apps]);
-    await _saveLaunchConfig();
-    if (reload) await connect();
+    if (reload) await _controller.apply(VpnChange.reload);
   }
 
   /// [old] 是正在编辑的那条, 新规则留在它的位置. 同一网址只留一条.
@@ -294,16 +287,14 @@ class AppState extends ChangeNotifier {
     _siteRules = rules;
     notifyListeners();
     await _prefs.setString(_siteRulesKey, jsonEncode(rules));
-    await _saveLaunchConfig();
-    if (_status == VpnStatus.started) await connect();
+    await _controller.apply(VpnChange.reload);
   }
 
   Future<void> setBlockAds(bool value) async {
     _blockAds = value;
     notifyListeners();
     await _prefs.setBool(_blockAdsKey, value);
-    await _saveLaunchConfig();
-    if (_status == VpnStatus.started) await connect();
+    await _controller.apply(VpnChange.reload);
   }
 
   Future<void> setConnectOnBoot(bool value) async {
@@ -337,8 +328,7 @@ class AppState extends ChangeNotifier {
     _selected = tag;
     notifyListeners();
     await _prefs.setString(_selectedKey, tag);
-    await _saveLaunchConfig();
-    if (_status == VpnStatus.started) await _api.select(proxyTag, tag);
+    await _controller.apply(VpnChange.selection);
   }
 
   /// 内容有误时抛 FormatException.
@@ -399,10 +389,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> testDelays() =>
-      _tests.testDelays(_nodes, _status == VpnStatus.started);
+      _tests.testDelays(_nodes, status == VpnStatus.started);
 
   Future<void> testExits() =>
-      _tests.testExits(_nodes, _status == VpnStatus.started);
+      _tests.testExits(_nodes, status == VpnStatus.started);
 
   Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
     _subscriptions = subscriptions;
@@ -434,10 +424,7 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await _prefs.setString(_nodesKey, jsonEncode(nodes));
-    await _saveLaunchConfig();
-    if (_status != VpnStatus.started) return;
-    // 节点写在内核配置里, 改动后要重载才生效.
-    await (nodes.isEmpty ? disconnect() : connect());
+    await _controller.apply(VpnChange.reload);
   }
 
   void _onEvent(VpnEvent event) {
@@ -451,8 +438,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _onStatus(VpnStatus status) async {
-    _status = status;
-    if (!_statusKnown.isCompleted) _statusKnown.complete();
+    _controller.onStatus(status);
     final revision = ++_statusRevision;
     _tests.invalidate();
     if (status != VpnStatus.started) {
@@ -466,9 +452,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     if (status != VpnStatus.started) return;
 
-    // 启动途中改的模式和节点没赶上这次的配置, 在这里补上.
-    await _api.setMode(_mode.clashName);
-    await _api.select(proxyTag, _selected);
     // 控制中心开关可能早就连上了, 打开 App 前的流量要问内核.
     final total = await _api.trafficTotal();
     if (revision != _statusRevision) return;
