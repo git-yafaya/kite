@@ -1,0 +1,34 @@
+// 节点模型: 以 sing-box 出站 JSON 为唯一数据源, 这样粘贴的原始 JSON 不会丢字段.
+import 'dart:math';
+
+class Node {
+  Node({required this.id, required this.name, required this.outbound});
+
+  Node.create({required this.name, required this.outbound}) : id = _randomId();
+
+  Node.fromJson(Map<String, dynamic> json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      outbound = json['outbound'] as Map<String, dynamic>;
+
+  /// 同时用作 sing-box 出站的 tag, 因此节点可以重名, 改名也不影响内核记住的选择.
+  final String id;
+  final String name;
+
+  /// 不含 tag 的出站配置.
+  final Map<String, dynamic> outbound;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'outbound': outbound,
+  };
+}
+
+String _randomId() {
+  final random = Random.secure();
+  return List.generate(
+    8,
+    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}

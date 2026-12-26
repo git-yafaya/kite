@@ -1,0 +1,123 @@
+// 按固定模板生成 sing-box 1.14 配置.
+import 'node.dart';
+
+const proxyTag = 'proxy';
+const autoTag = 'auto';
+
+/// 名称与 sing-box clash_mode 的取值一致.
+enum RouteMode {
+  rule('Rule'),
+  global('Global'),
+  direct('Direct');
+
+  const RouteMode(this.clashName);
+
+  final String clashName;
+}
+
+const _directTag = 'direct';
+const _remoteDns = 'dns-remote';
+const _localDns = 'dns-local';
+const _ruleSetClient = 'rule-set';
+const _geositeCn = 'geosite-cn';
+const _geoipCn = 'geoip-cn';
+const _ruleSetBase = 'https://raw.githubusercontent.com/SagerNet';
+
+/// [nodes] 不能为空.
+Map<String, dynamic> buildConfig({
+  required List<Node> nodes,
+  required String clashAddress,
+  required String clashSecret,
+}) {
+  final nodeTags = [for (final node in nodes) node.id];
+  final globalMode = RouteMode.global.clashName;
+  final directMode = RouteMode.direct.clashName;
+
+  return {
+    'dns': {
+      'servers': [
+        {
+          'type': 'https',
+          'tag': _remoteDns,
+          'server': '1.1.1.1',
+          'detour': proxyTag,
+        },
+        {'type': 'https', 'tag': _localDns, 'server': '223.5.5.5'},
+      ],
+      'rules': [
+        {'clash_mode': directMode, 'server': _localDns},
+        {'clash_mode': globalMode, 'server': _remoteDns},
+        {'rule_set': _geositeCn, 'server': _localDns},
+      ],
+      'final': _remoteDns,
+      // tun 会先在本地接受连接, 服务器没有 IPv6 出口时应用无法自动退回 IPv4.
+      'strategy': 'ipv4_only',
+    },
+    'inbounds': [
+      {
+        'type': 'tun',
+        'tag': 'tun-in',
+        // 保留 IPv6 地址, 让 IPv6 流量也进 tun, 不从系统网络泄漏.
+        'address': ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+        'auto_route': true,
+      },
+    ],
+    'outbounds': [
+      {
+        'type': 'selector',
+        'tag': proxyTag,
+        'outbounds': [autoTag, ...nodeTags],
+        'interrupt_exist_connections': true,
+      },
+      {'type': 'urltest', 'tag': autoTag, 'outbounds': nodeTags},
+      for (final node in nodes) {...node.outbound, 'tag': node.id},
+      {'type': 'direct', 'tag': _directTag},
+    ],
+    'route': {
+      'rules': [
+        {'action': 'sniff'},
+        {
+          'type': 'logical',
+          'mode': 'or',
+          'rules': [
+            {'protocol': 'dns'},
+            {'port': 53},
+          ],
+          'action': 'hijack-dns',
+        },
+        {'ip_is_private': true, 'outbound': _directTag},
+        {'clash_mode': directMode, 'outbound': _directTag},
+        {'clash_mode': globalMode, 'outbound': proxyTag},
+        {
+          'rule_set': [_geositeCn, _geoipCn],
+          'outbound': _directTag,
+        },
+      ],
+      'rule_set': [
+        {
+          'type': 'remote',
+          'tag': _geositeCn,
+          'format': 'binary',
+          'url': '$_ruleSetBase/sing-geosite/rule-set/geosite-cn.srs',
+        },
+        {
+          'type': 'remote',
+          'tag': _geoipCn,
+          'format': 'binary',
+          'url': '$_ruleSetBase/sing-geoip/rule-set/geoip-cn.srs',
+        },
+      ],
+      'final': proxyTag,
+      'auto_detect_interface': true,
+      'default_domain_resolver': _localDns,
+      'default_http_client': _ruleSetClient,
+    },
+    'http_clients': [
+      {'tag': _ruleSetClient, 'detour': proxyTag},
+    ],
+    'experimental': {
+      'cache_file': {'enabled': true},
+      'clash_api': {'external_controller': clashAddress, 'secret': clashSecret},
+    },
+  };
+}
