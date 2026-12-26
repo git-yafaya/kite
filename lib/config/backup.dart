@@ -72,13 +72,13 @@ class Backup {
 
     final sources = <Subscription>[];
     final ids = <String>{};
-    final urls = <Uri>{};
     for (final row in _field<List>(data, 'subscriptions')) {
       final id = _id(row);
       final url = parseSubscriptionUrl(_field<String>(row, 'url'));
       if (url == null) throw const FormatException('备份中的订阅地址无效');
-      if (!ids.add(id) || !urls.add(url)) {
-        throw const FormatException('备份中有重复订阅');
+      // 旧版可能同时导入过相同地址，节点归属取决于订阅 ID。
+      if (!ids.add(id)) {
+        throw const FormatException('备份中有重复的订阅标识');
       }
       sources.add(Subscription(id: id, url: url));
     }

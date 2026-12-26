@@ -162,6 +162,35 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('同地址并行导入、刷新时重新粘贴地址都只下载并应用一次', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var requests = 0;
+    server.listen((request) async {
+      final link = 'hy2://demo@node.example#node-${++requests}';
+      request.response.write(base64.encode(utf8.encode(link)));
+      await request.response.close();
+    });
+    final url = Uri.parse('http://127.0.0.1:${server.port}/sub');
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await Future.wait([state.addSubscription(url), state.addSubscription(url)]);
+    expect(requests, 1);
+    final source = state.subscriptions.single;
+    expect(state.nodes.single.name, 'node-1');
+    expect(state.nodes.single.subscriptionId, source.id);
+    calls.clear();
+    final refresh = state.refreshSubscription(source);
+    final pasting = state.addSubscription(url);
+    expect(state.refreshing, {source.id});
+    await Future.wait([refresh, pasting]);
+    expect(requests, 2);
+    expect(state.subscriptions.single.id, source.id);
+    expect(state.nodes.single.name, 'node-2');
+    expect(calls.where((c) => c.method == 'saveConfig'), hasLength(1));
+    expect(state.refreshing, isEmpty);
+  });
+
   test('正式配置校验失败指出节点，并保留原节点和启动文件', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);

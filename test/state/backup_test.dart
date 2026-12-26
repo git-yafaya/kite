@@ -254,7 +254,7 @@ void main() {
     );
   });
 
-  test('晚到的订阅下载不会把已替换的节点加回来', () async {
+  test('恢复后可重新导入同一地址，旧下载晚到不会覆盖新节点', () async {
     final empty = await load({});
     await empty.exportBackup();
     final s = await load({});
@@ -262,24 +262,54 @@ void main() {
     final server = await HttpServer.bind('127.0.0.1', 0);
     addTearDown(() => server.close(force: true));
     server.listen((r) async {
-      request.complete();
-      await reply.future;
+      final first = !request.isCompleted;
+      if (first) {
+        request.complete();
+        await reply.future;
+      }
+      final name = first ? 'old' : 'new';
       r.response.write(
-        base64.encode(utf8.encode('hy2://example@old.example#old')),
+        base64.encode(utf8.encode('hy2://example@$name.example#$name')),
       );
       await r.response.close();
     });
     final old = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = old);
-    final adding = s.addSubscription(
-      Uri.parse('http://127.0.0.1:${server.port}/sub'),
-    );
+    final url = Uri.parse('http://127.0.0.1:${server.port}/sub');
+    final adding = s.addSubscription(url);
     await request.future;
     await s.restoreBackup((await s.pickBackup())!);
-    reply.complete();
-    await expectLater(adding, throwsA(isA<SubscriptionException>()));
     expect(s.subscriptions, isEmpty);
     expect(s.nodes, isEmpty);
+    await s.addSubscription(url);
+    reply.complete();
+    await expectLater(adding, throwsA(isA<SubscriptionException>()));
+    expect(s.subscriptions.single.url, url);
+    expect(s.nodes.single.name, 'new');
+  });
+
+  test('旧版同一地址的不同订阅可导出恢复，保留各自的节点和选中项', () async {
+    final prefs = source();
+    final first = (jsonDecode(prefs['nodes'] as String) as List).single;
+    prefs['subscriptions'] = jsonEncode([
+      {'id': 'sub', 'url': remote},
+      {'id': 'sub2', 'url': remote},
+    ]);
+    prefs['nodes'] = jsonEncode([
+      first,
+      {...first as Map, 'id': 'two', 'name': 'US', 'subscription': 'sub2'},
+    ]);
+    prefs['selected'] = 'two';
+    final original = await load(prefs);
+    expect(await original.exportBackup(), isTrue);
+    final target = await load({});
+    await target.restoreBackup((await target.pickBackup())!);
+    expect(target.subscriptions.map((s) => s.id), ['sub', 'sub2']);
+    expect(target.nodes.map((n) => n.subscriptionId), ['sub', 'sub2']);
+    expect(target.selected, 'two');
+    await target.removeSubscription('sub');
+    expect(target.nodes.single.id, 'two');
+    expect(target.subscriptions.single.id, 'sub2');
   });
 }

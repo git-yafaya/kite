@@ -37,7 +37,8 @@ class NodeStore {
   List<Node> nodes;
   List<Subscription> subscriptions;
   String selected;
-  final refreshing = <String>{};
+  final _downloads = <({Uri url, String? id}), Future<int>>{};
+  Set<String> get refreshing => {for (final key in _downloads.keys) ?key.id};
 
   Future<void> _editing = Future.value();
   bool _checked = false;
@@ -68,28 +69,41 @@ class NodeStore {
     ], const []),
   );
 
-  Future<int> addSubscription(Uri url) async {
+  Future<int> addSubscription(Uri url) {
     final existing = subscriptions.where((s) => s.url == url).firstOrNull;
-    if (existing != null) return refresh(existing);
-    final revision = _restoreRevision;
-    final result = parseSubscription(await fetchSubscription(url));
-    final source = Subscription.create(url);
-    await _edit(() => _replace(source.id, result.nodes, revision, add: source));
-    return result.skipped;
+    return _request(url, existing);
   }
 
-  Future<int> refresh(Subscription source) async {
-    refreshing.add(source.id);
+  Future<int> refresh(Subscription source) => _request(source.url, source);
+
+  // 关闭弹窗不会中断下载。再次导入同一个地址、或刷新同一张卡时共用结果。
+  Future<int> _request(Uri url, Subscription? existing) {
+    final key = (url: url, id: existing?.id);
+    final pending = _downloads[key];
+    if (pending != null) return pending;
     final revision = _restoreRevision;
-    _changed();
-    try {
-      final result = parseSubscription(await fetchSubscription(source.url));
-      await _edit(() => _replace(source.id, result.nodes, revision));
-      return result.skipped;
-    } finally {
-      refreshing.remove(source.id);
-      _changed();
-    }
+    final task = _download(url, existing, revision).whenComplete(() {
+      if (revision != _restoreRevision) return;
+      _downloads.remove(key);
+      if (existing != null) _changed();
+    });
+    _downloads[key] = task;
+    if (existing != null) _changed();
+    return task;
+  }
+
+  Future<int> _download(Uri url, Subscription? existing, int revision) async {
+    final result = parseSubscription(await fetchSubscription(url));
+    final source = existing ?? Subscription.create(url);
+    await _edit(
+      () => _replace(
+        source.id,
+        result.nodes,
+        revision,
+        add: existing == null ? source : null,
+      ),
+    );
+    return result.skipped;
   }
 
   Future<void> removeSubscription(String id) => _edit(
@@ -148,6 +162,7 @@ class NodeStore {
       _edit(() async {
         await settings();
         _restoreRevision++;
+        _downloads.clear();
         return _persist(
           backup.nodes,
           sources: backup.subscriptions,
