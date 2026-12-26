@@ -1,4 +1,4 @@
-// 风筝线框图形, 用于空状态.
+// 风筝线框图形, 从左下往右上飞, 用于空状态.
 import 'package:material_ui/material_ui.dart';
 
 class KiteMark extends StatelessWidget {
@@ -19,27 +19,22 @@ class _KitePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    Offset at(double x, double y) => Offset(x * size.width, y * size.height);
-    final top = at(0.5, 0.02);
-    final right = at(0.84, 0.32);
-    final bottom = at(0.5, 0.76);
-    final left = at(0.16, 0.32);
+    // 坐标以 24 x 24 为准, 与 ic_tile.xml 相同.
+    canvas.scale(size.width / 24);
+    const top = Offset(22.12, 2.94);
+    const right = Offset(21.33, 12.09);
+    const bottom = Offset(9.36, 15.7);
+    const left = Offset(12.97, 3.73);
     final line = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width / 28
+      ..strokeWidth = 24 / 28
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final tail = Path()
       ..moveTo(bottom.dx, bottom.dy)
-      ..cubicTo(
-        size.width * 0.68,
-        size.height * 0.84,
-        size.width * 0.36,
-        size.height * 0.9,
-        size.width * 0.56,
-        size.height,
-      );
+      ..cubicTo(8, 17.06, 9.23, 18.64, 7.64, 20.18)
+      ..cubicTo(5.8, 22.08, 4.26, 18.29, 1.88, 20.67);
     canvas
       ..drawPath(Path()..addPolygon([top, right, bottom, left], true), line)
       ..drawLine(top, bottom, line)

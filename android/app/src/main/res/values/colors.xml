@@ -2,5 +2,5 @@
 <!-- 与 lib/ui/theme.dart 算出的颜色一致, 启动画面到首屏之间不闪色. -->
 <resources>
     <color name="page">#EBEDED</color>
-    <color name="icon_background">#2A6B7C</color>
+    <color name="icon_background">#FAFBFB</color>
 </resources>
