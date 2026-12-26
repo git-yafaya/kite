@@ -7,6 +7,7 @@ void main() {
     final nodes = parseNodes('hy2://a@x.com#same\nhy2://b@y.com#same');
     final config = buildConfig(
       nodes: nodes,
+      selected: nodes.last.id,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
     );
@@ -17,6 +18,7 @@ void main() {
     };
     expect(ids.toSet().length, 2);
     expect(outbounds[proxyTag]['outbounds'], [autoTag, ...ids]);
+    expect(outbounds[proxyTag]['default'], ids.last);
     expect(outbounds[autoTag]['outbounds'], ids);
     expect(outbounds[ids.first]['server'], 'x.com');
     expect(config['experimental']['clash_api'], {
@@ -28,6 +30,7 @@ void main() {
   test('直连和全局模式的规则排在分流规则之前', () {
     final config = buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
     );

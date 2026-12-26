@@ -23,9 +23,10 @@ const _geositeCn = 'geosite-cn';
 const _geoipCn = 'geoip-cn';
 const _ruleSetBase = 'https://raw.githubusercontent.com/SagerNet';
 
-/// [nodes] 不能为空.
+/// [nodes] 不能为空. [selected] 是节点 id 或 [autoTag].
 Map<String, dynamic> buildConfig({
   required List<Node> nodes,
+  required String selected,
   required String clashAddress,
   required String clashSecret,
 }) {
@@ -67,6 +68,8 @@ Map<String, dynamic> buildConfig({
         'type': 'selector',
         'tag': proxyTag,
         'outbounds': [autoTag, ...nodeTags],
+        // 首次启动要经它下载规则集, 必须是用户选的节点, 否则会因别的节点不通而失败.
+        'default': selected,
         'interrupt_exist_connections': true,
       },
       {'type': 'urltest', 'tag': autoTag, 'outbounds': nodeTags},

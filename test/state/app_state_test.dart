@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +13,10 @@ void main() {
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
   final calls = <MethodCall>[];
+  late MockStreamHandlerEventSink statusSink;
+
+  // 测试绑定默认拦截网络请求, 这里要连本机的假 clash_api.
+  HttpOverrides.global = null;
 
   setUp(() {
     calls.clear();
@@ -23,7 +29,12 @@ void main() {
     });
     messenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),
-      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          statusSink = sink;
+          sink.success('stopped');
+        },
+      ),
     );
   });
 
@@ -66,4 +77,35 @@ void main() {
     final config = jsonDecode(calls.single.arguments as String) as Map;
     expect(config['inbounds'].single['type'], 'tun');
   });
+
+  for (final stopEarly in [false, true]) {
+    test('启动后${stopEarly ? '马上停止, 不' : ''}订阅流量', () async {
+      final server = await HttpServer.bind('127.0.0.1', 9797);
+      final gate = Completer<void>();
+      final reached = Completer<void>();
+      final paths = <String>[];
+      server.listen((request) async {
+        paths.add(request.uri.path);
+        if (request.uri.path == '/proxies/auto') {
+          reached.complete();
+          await gate.future;
+          request.response.write('{"now":"x"}');
+        }
+        await request.response.close();
+      });
+
+      final state = await AppState.load();
+      await pumpEventQueue();
+      statusSink.success('started');
+      await reached.future;
+      if (stopEarly) statusSink.success('stopping');
+      await pumpEventQueue();
+      gate.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      expect(paths.contains('/traffic'), !stopEarly);
+      state.dispose();
+      await server.close(force: true);
+    }, timeout: const Timeout(Duration(seconds: 5)));
+  }
 }

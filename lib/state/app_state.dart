@@ -57,6 +57,9 @@ class AppState extends ChangeNotifier {
   String _selected;
   RouteMode _mode;
   VpnStatus _status = VpnStatus.stopped;
+
+  /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
+  int _statusRevision = 0;
   Traffic? _traffic;
   String? _autoPick;
   bool _testing = false;
@@ -84,6 +87,7 @@ class AppState extends ChangeNotifier {
     jsonEncode(
       buildConfig(
         nodes: _nodes,
+        selected: _selected,
         clashAddress: _clashAddress,
         clashSecret: _api.secret,
       ),
@@ -159,6 +163,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _onStatus(VpnStatus status) async {
     _status = status;
+    final revision = ++_statusRevision;
     if (status != VpnStatus.started) {
       unawaited(_trafficSubscription?.cancel());
       _trafficSubscription = null;
@@ -172,7 +177,9 @@ class AppState extends ChangeNotifier {
     // 内核会恢复它自己缓存的模式和节点, 以 App 里的选择为准覆盖一次.
     await _api.setMode(_mode.clashName);
     await _api.select(proxyTag, _selected);
-    _autoPick = await _api.selected(autoTag);
+    final autoPick = await _api.selected(autoTag);
+    if (revision != _statusRevision) return;
+    _autoPick = autoPick;
     _trafficSubscription = _api.traffic().listen((traffic) {
       _traffic = traffic;
       notifyListeners();
