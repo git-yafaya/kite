@@ -21,6 +21,12 @@ void main() {
       switch (request.uri.path) {
         case '/traffic':
           response.write('{"up":1,"down":2}\n{"up":3,"down":4}\n');
+        case '/logs':
+          response.write(
+            '{"type":"info","payload":"a"}\n'
+            '{"type":"warn","payload":"b"}\n'
+            '{"type":"fatal","payload":"c"}\n',
+          );
         case '/proxies/proxy':
           response.write('{"now":"auto"}');
         case '/proxies/ok/delay':
@@ -56,5 +62,31 @@ void main() {
 
   test('逐行解析流量', () async {
     expect(await api.traffic().toList(), [(up: 1, down: 2), (up: 3, down: 4)]);
+  });
+
+  test('逐行解析日志', () async {
+    expect(await api.logs().toList(), [
+      (level: LogLevel.info, message: 'a'),
+      (level: LogLevel.warn, message: 'b'),
+      (level: LogLevel.error, message: 'c'),
+    ]);
+  });
+
+  test('内核掐断持续推送的连接时正常结束, 不抛错', () async {
+    final cut = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(cut.close);
+    const line = '{"up":1,"down":2}\n';
+    cut.listen((socket) async {
+      await socket.first;
+      socket.write(
+        'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+        '${line.length.toRadixString(16)}\r\n$line\r\n',
+      );
+      await socket.flush();
+      await socket.close();
+    });
+    final api = ClashApi(address: '127.0.0.1:${cut.port}', secret: 's');
+    addTearDown(api.close);
+    expect(await api.traffic().toList(), [(up: 1, down: 2)]);
   });
 }

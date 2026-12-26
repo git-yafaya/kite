@@ -1,8 +1,13 @@
-// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 实时流量.
+// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 实时流量, 日志.
 import 'dart:convert';
 import 'dart:io';
 
 typedef Traffic = ({int up, int down});
+
+/// 按严重程度从低到高.
+enum LogLevel { info, warn, error }
+
+typedef LogEntry = ({LogLevel level, String message});
 
 class ClashApi {
   ClashApi({required this.address, required this.secret});
@@ -44,18 +49,38 @@ class ClashApi {
   }
 
   /// 每秒一条, 单位为字节每秒.
-  Stream<Traffic> traffic() async* {
-    final response = await _send('GET', '/traffic');
-    final lines = response
-        .transform(utf8.decoder)
-        .transform(const LineSplitter());
-    await for (final line in lines) {
-      final json = jsonDecode(line) as Map<String, dynamic>;
-      yield (up: json['up'] as int, down: json['down'] as int);
-    }
-  }
+  Stream<Traffic> traffic() =>
+      _jsonLines('/traffic')
+          .map((json) => (up: json['up'] as int, down: json['down'] as int));
+
+  /// 订阅之后产生的日志, 不含更早的. 内核的 fatal 和 panic 也归入 error.
+  Stream<LogEntry> logs() => _jsonLines('/logs?level=info').map(
+    (json) => (
+      level: switch (json['type']) {
+        'info' => LogLevel.info,
+        'warn' => LogLevel.warn,
+        _ => LogLevel.error,
+      },
+      message: json['payload'] as String,
+    ),
+  );
 
   void close() => _client.close(force: true);
+
+  /// 逐行读取持续推送的接口. 断开 VPN 时内核会直接掐断连接, 算正常结束.
+  Stream<Map<String, dynamic>> _jsonLines(String path) async* {
+    try {
+      final response = await _send('GET', path);
+      final lines = response
+          .transform(utf8.decoder)
+          .transform(const LineSplitter());
+      await for (final line in lines) {
+        yield jsonDecode(line) as Map<String, dynamic>;
+      }
+    } on HttpException {
+      return;
+    }
+  }
 
   Future<Map<String, dynamic>> _requestJson(String path) async =>
       jsonDecode(await _request('GET', path)) as Map<String, dynamic>;

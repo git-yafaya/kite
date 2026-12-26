@@ -15,7 +15,7 @@ import '../core/installed_apps.dart';
 import '../core/subscription_client.dart';
 import '../core/vpn_channel.dart';
 
-export '../core/clash_api.dart' show Traffic;
+export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
 export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/vpn_channel.dart' show VpnStatus;
@@ -152,6 +152,9 @@ class AppState extends ChangeNotifier {
       _vpn.saveConfig(_nodes.isEmpty ? null : _configJson());
 
   Future<void> disconnect() => _vpn.stop();
+
+  /// 实时日志, 只有连接后才能读.
+  Stream<LogEntry> logs() => _api.logs();
 
   Future<void> setMode(RouteMode mode) async {
     _mode = mode;
