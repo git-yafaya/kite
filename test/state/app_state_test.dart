@@ -257,6 +257,51 @@ void main() {
     expect(reloaded.nodes.single.id, old.id);
   });
 
+  test('旧的缺端口节点指出名称，修复或删除后可以连接', () async {
+    SharedPreferences.setMockInitialValues({
+      'nodes': jsonEncode([
+        for (final type in ['hysteria2', 'vless'])
+          {
+            'id': type,
+            'name': '旧节点-$type',
+            'outbound': {
+              'type': type,
+              'server': 'node.example',
+              'tls': {'enabled': true},
+            },
+          },
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    Matcher missing(String type) => throwsA(
+      isA<ConfigNotApplied>().having(
+        (e) => e.reason,
+        '缺少端口的节点',
+        allOf(contains('旧节点-$type'), contains('缺少端口')),
+      ),
+    );
+    await expectLater(state.connect(), missing('hysteria2'));
+    expect(calls, isEmpty);
+    final h = state.nodes.first;
+    await expectLater(
+      state.saveNode(
+        Node(
+          id: h.id,
+          name: h.name,
+          outbound: {...h.outbound, 'server_port': 443},
+        ),
+      ),
+      missing('vless'),
+    );
+    expect(calls, isEmpty);
+    await state.removeNode('vless');
+    expect(calls.single.method, 'saveConfig');
+    expect(launchJson(calls.single), contains('"server_port":443'));
+    await state.connect();
+    expect(calls.last.method, 'start');
+  });
+
   test('两个旧坏节点能逐个删除，修好前不写磁贴、不重载', () async {
     SharedPreferences.setMockInitialValues({
       'nodes': jsonEncode([

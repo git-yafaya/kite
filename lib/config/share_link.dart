@@ -1,6 +1,7 @@
 // 分享链接 (hysteria2://, vless://) 解析成节点. 不支持的写法抛 FormatException, 不猜着生成.
 import 'hysteria2.dart';
 import 'node.dart';
+import 'port.dart';
 
 /// sing-box 没有对应能力的链接参数. 忽略它们会悄悄降低安全性或连不上, 所以直接拒绝.
 const _unsupportedHysteria2Params = {'pinSHA256', 'ech'};

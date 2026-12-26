@@ -121,18 +121,48 @@ void main() {
   });
 
   group('粘贴内容', () {
+    test('原始出站必须提供服务器和端口，跳跃范围单独生效', () {
+      for (final input in [
+        '{"type":"vless","server_port":443}',
+        '{"type":"vless","server":"","server_port":443}',
+        '{"type":"vless","server":"   ","server_port":443}',
+        '{"type":"hysteria2","server":"   ","server_port":443}',
+        '{"type":"hysteria2","server":"a.example","tls":{"enabled":true}}',
+        '{"type":"hysteria2","server":"a.example","server_ports":[]}',
+        '{"type":"vless","server":"a.example"}',
+        '{"type":"vless","server":"a.example","server_port":0}',
+        '{"type":"vless","server":"a.example","server_port":65536}',
+        '{"type":"vless","server":"a.example","server_port":"443"}',
+      ]) {
+        expect(() => parseNodes(input), throwsFormatException, reason: input);
+        expect(
+          () => parseOutbound(input),
+          throwsFormatException,
+          reason: input,
+        );
+      }
+      for (final ranges in ['"4100:4200"', '["443:443","4100:4200"]']) {
+        final raw =
+            '{"type":"hysteria2","server":"x.example","server_ports":$ranges}';
+        final outbound = parseOutbound(raw);
+        expect(outbound.containsKey('server_port'), isFalse);
+        expect(parseNodes(raw).single.outbound, outbound);
+      }
+    });
+
     test('多行链接', () {
       expect(parseNodes('hy2://a@x.com#1\n\n hy2://b@y.com#2 \n').length, 2);
     });
 
     test('单个出站保留全部字段', () {
       final node = parseNodes(
-        '{"type":"hysteria2","tag":"hk","server":"x.com","bbr_profile":"aggressive"}',
+        '{"type":"hysteria2","tag":"hk","server":"x.com","server_port":443,"bbr_profile":"aggressive"}',
       ).single;
       expect(node.name, 'hk');
       expect(node.outbound, {
         'type': 'hysteria2',
         'server': 'x.com',
+        'server_port': 443,
         'bbr_profile': 'aggressive',
       });
     });
@@ -140,7 +170,7 @@ void main() {
     test('完整配置只取节点', () {
       final nodes = parseNodes(
         '{"outbounds":[{"type":"selector","tag":"s"},{"type":"direct"},'
-        '{"type":"hysteria2","server":"x.com"}]}',
+        '{"type":"hysteria2","server":"x.com","server_port":443}]}',
       );
       expect(nodes.single.name, 'x.com');
     });
@@ -171,7 +201,7 @@ void main() {
         '"server_port":"443"',
         '"server_port":65536',
         '"server_ports":["6000:5000"]',
-        '"obfs":{"type":"gecko","password":"o","min_packet_size":1300}',
+        '"server_port":443,"obfs":{"type":"gecko","password":"o","min_packet_size":1300}',
       ]) {
         final raw = '{"type":"hysteria2","server":"node.example",$fields}';
         expect(() => parseNodes(raw), throwsFormatException);
@@ -191,7 +221,7 @@ void main() {
     test('批量输入指出哪一条无法导入', () {
       expect(
         () => parseNodes(
-          '[{"type":"hysteria2","server":"a.com"},'
+          '[{"type":"hysteria2","server":"a.com","server_port":443},'
           '{"type":"hysteria2","tag":"HK","server":"b.com","server_port":0}]',
         ),
         throwsA(

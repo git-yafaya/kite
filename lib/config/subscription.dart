@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import 'node.dart';
+import 'port.dart';
 import 'share_link.dart';
 
 class Subscription {
@@ -32,7 +33,7 @@ Uri? parseSubscriptionUrl(String text) {
 }
 
 // Uri 接受负数或超过 65535 的端口。仍将这类输入识别为订阅，下载前给出端口错误。
-bool validSubscriptionPort(Uri url) => url.port >= 1 && url.port <= 65535;
+bool validSubscriptionPort(Uri url) => validPort(url.port);
 
 /// 不支持的链接跳过并计数, 一条可用的都没有才算失败.
 ({List<Node> nodes, int skipped}) parseSubscription(String body) {

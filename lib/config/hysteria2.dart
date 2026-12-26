@@ -1,5 +1,7 @@
 // Hysteria2 出站的表单字段, 与 sing-box 出站 JSON 互转. 格式不对时抛 FormatException.
 
+import 'port.dart';
+
 /// 值即 sing-box 的 obfs.type, none 除外.
 enum Obfs { none, salamander, gecko }
 
@@ -53,7 +55,7 @@ class Hysteria2Fields {
 
   /// 解析表单约束。检查原始 JSON 时只校验，不用表单默认值覆盖 TLS 等字段。
   Map<String, dynamic> checkedServerFields() {
-    if (server.isEmpty) throw const FormatException('请填写服务器地址');
+    if (server.trim().isEmpty) throw const FormatException('请填写服务器地址');
     return {
       'server': server,
       ..._parsePorts(ports),
@@ -137,14 +139,6 @@ Map<String, dynamic> _parsePorts(String text) {
       for (final range in ranges) '${range.first}:${range.last}',
     ],
   };
-}
-
-int parsePort(String text) {
-  final port = int.tryParse(text);
-  if (port == null || port < 1 || port > 65535) {
-    throw FormatException('端口有误: $text');
-  }
-  return port;
 }
 
 String _formatPorts(Map<String, dynamic> outbound) {

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'hysteria2.dart';
 import 'node.dart';
+import 'port.dart';
 import 'share_link.dart';
 
 const _groupTypes = {'direct', 'block', 'dns', 'selector', 'urltest'};
@@ -40,10 +41,31 @@ Map<String, dynamic> checkedOutbound(Object? entry) {
   if (_groupTypes.contains(entry['type'])) {
     throw const FormatException('请填写一个节点出站');
   }
-  if (entry['type'] == 'hysteria2') {
-    Hysteria2Fields.fromOutbound(entry).checkedServerFields();
-  }
+  checkNodeFields(entry);
   return {...entry}..remove('tag');
+}
+
+/// 原始 JSON 和本机旧节点都按实际保存的字段校验。内核接受缺失端口，却会拨号到 0。
+void checkNodeFields(Map<String, dynamic> outbound) {
+  final port = outbound['server_port'];
+  switch (outbound['type']) {
+    case 'hysteria2':
+      Hysteria2Fields.fromOutbound(outbound).checkedServerFields();
+      // 编辑表单会预填 443，只有用户保存后这个值才会写入出站。
+      final ranges = outbound['server_ports'];
+      if (port == null &&
+          (ranges == null || ranges is List && ranges.isEmpty)) {
+        throw const FormatException('缺少端口，请填写 server_port 或 server_ports');
+      }
+    case 'vless':
+      final server = outbound['server'];
+      if (server is! String || server.trim().isEmpty) {
+        throw const FormatException('请填写服务器地址');
+      }
+      if (port == null) throw const FormatException('缺少端口，请填写 server_port');
+      if (port is! int) throw const FormatException('server_port 的类型有误');
+      if (!validPort(port)) throw const FormatException('端口应在 1 到 65535 之间');
+  }
 }
 
 /// 接受单个出站, 出站数组, 或带 outbounds 的完整配置.

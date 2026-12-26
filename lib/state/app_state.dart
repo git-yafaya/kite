@@ -9,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/appearance.dart';
 import '../config/backup.dart';
 import '../config/config_error.dart';
-import '../config/hysteria2.dart';
 import '../config/node.dart';
+import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
 import '../config/site_rule.dart';
 import '../config/subscription.dart';
@@ -217,9 +217,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> _checkNodes(List<Node> candidates, {Backup? backup}) async {
     for (final node in candidates) {
-      if (node.outbound['type'] != 'hysteria2') continue;
       try {
-        Hysteria2Fields.fromOutbound(node.outbound).checkedServerFields();
+        checkNodeFields(node.outbound);
       } on FormatException catch (error) {
         throw FormatException('节点「${node.name}」：${error.message}');
       }
