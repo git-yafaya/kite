@@ -9,15 +9,10 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import io.nekohasekai.libbox.CommandClientHandler
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
-import io.nekohasekai.libbox.LogIterator
-import io.nekohasekai.libbox.OutboundGroupItemIterator
 import io.nekohasekai.libbox.OutboundGroupIterator
-import io.nekohasekai.libbox.StatusMessage
-import io.nekohasekai.libbox.StringIterator
 import org.json.JSONObject
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -27,12 +22,13 @@ internal class VpnMonitor(
     private val notification: VpnNotification,
     private val names: Map<String, String>,
     previous: Bytes,
-) : CommandClientHandler {
+) : CommandEvents.Listener {
     private val traffic = ProxyTraffic(previous)
     private val recovery = AutoRecovery()
     private var autoNode: String? = null
     private var directMode = false
-    private val client = Libbox.newCommandClient(this, CommandClientOptions().apply {
+    private val callbacks = CommandEvents(this)
+    private val client = Libbox.newCommandClient(callbacks, CommandClientOptions().apply {
         addCommand(Libbox.CommandConnections)
         addCommand(Libbox.CommandGroup)
         addCommand(Libbox.CommandClashMode)
@@ -50,10 +46,17 @@ internal class VpnMonitor(
     }
 
     fun start() {
-        client.connect()
-        service.registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-        })
+        try {
+            client.connect()
+            service.registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+            })
+        } catch (e: Exception) {
+            // start 成功后服务才会持有这个监测器，失败时由这里释放客户端。
+            callbacks.detach()
+            client.disconnect()
+            throw e
+        }
         // 等服务发出 started 再推首帧，避免界面在 starting 期间丢掉重载前的累计值。
         kernelThread.execute {
             if (!closed && service.getSystemService(PowerManager::class.java).isInteractive) resume()
@@ -115,6 +118,7 @@ internal class VpnMonitor(
 
     fun close() {
         closed = true
+        callbacks.detach()
         pause()
         service.unregisterReceiver(screen)
         client.disconnect()
@@ -168,16 +172,8 @@ internal class VpnMonitor(
         }
     }
 
-    override fun connected() {}
-    override fun disconnected(message: String) {}
-    override fun setDefaultLogLevel(level: Int) {}
-    override fun clearLogs() {}
-    override fun writeLogs(messageList: LogIterator) {}
-    override fun writeOutbounds(message: OutboundGroupItemIterator) {}
-    override fun initializeClashMode(modeList: StringIterator, currentMode: String) = updateClashMode(currentMode)
     override fun updateClashMode(newMode: String) = kernelThread.execute {
         directMode = newMode == "Direct"
         syncRecovery()
     }
-    override fun writeStatus(message: StatusMessage) {}
 }
