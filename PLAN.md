@@ -17,12 +17,19 @@
   - 接法参考 sing-box 官方安卓客户端 [SFA](https://github.com/SagerNet/sing-box-for-android).
 - **界面控制走 clash_api.** sing-box 的 `clash_api` 与 Clash 接口兼容, 节点切换, 测延迟, 实时流量都通过它完成. 只监听 `127.0.0.1`, 并设置 secret.
 
-## 第一步要先查清的
+## 路线 (2026-12-26 已定: 路线 1)
 
-Bettbox 的界面层和 mihomo 耦合有多深, 目前是根据目录结构推断的, 尚未读代码确认. 动工前先读它的 `lib/` 和 `core/`, 在两条路线里选一条, 并说明理由:
+候选:
 
 1. 新建 Flutter 项目, 按需搬用 Bettbox 的组件和安卓 VPN 插件.
 2. Fork Bettbox, 把 `core/` 里的 mihomo 换成 libbox, 再删掉用不到的功能.
+
+选路线 1. 读 Bettbox (commit fcc1df4) 的结论:
+
+- 界面和 mihomo 耦合深: `lib/` 351 个自写 Dart 文件中 104 个引用 mihomo 的模型 (Clash 配置, 代理组, 订阅 Profile), `views/` 98 个中 71 个.
+- 界面不走 clash_api, 而是经自写的 Go 桥 (`core/`) + JNI 调内核, 约 60 个专用方法, 换内核等于重写这一层.
+- 安卓 VPN 插件围绕 mihomo 的 `startTun(fd, ...)` 写; libbox 由内核通过 `PlatformInterface.openTun` 回调安卓, 因此 VPN 部分改为参照 SFA.
+- `lib/widgets/` 58 个组件中 32 个是纯界面, 可直接搬用.
 
 ## 第一版范围
 
@@ -48,11 +55,13 @@ Bettbox 的界面层和 mihomo 耦合有多深, 目前是根据目录结构推�
 - 界面遵循全局 CLAUDE.md 里的 UI 规则: 3 个种子色推导配色, 不用默认蓝色高亮, 下拉菜单自绘等.
 - 服务端 (Hysteria 2.9.2+, 开启 gecko) 不在本项目范围内.
 
-## 本机环境 (2026-12-26 检查)
+## 本机环境 (2026-12-26 已装好)
 
-已有: Go (Homebrew). 缺少: Flutter, Android SDK / Android Studio, JDK, gomobile, adb.
-安装前先征得同意, 尤其是 JDK (全局规则要求先问).
+- Go, Flutter 3.50.1, openjdk@17, android-commandlinetools: Homebrew.
+- Android SDK (`~/Library/Android/sdk`): platform-tools, platforms;android-36, build-tools;36.0.0, emulator, 系统镜像 android-36 default arm64-v8a. NDK 28.0.13004108 (编 libbox 用, 手动解压安装), 28.2.13676358 (编 App 用, Gradle 自动安装).
+- gomobile / gobind v0.1.13 (SagerNet), 在 `~/go/bin`.
+- 模拟器 AVD 名为 `kite` (Android 16, arm64).
 
 ## 第一个里程碑
 
-搭好项目骨架, 编出 libbox 并接入 App, 用一个写死的 Hysteria2 节点跑通连接. 跑通后再按第一版范围推进.
+搭好项目骨架, 编出 libbox 并接入 App, 用一个 Hysteria2 节点跑通连接 (节点在 App 里粘贴分享链接添加, 不写进代码). 跑通后再按第一版范围推进.

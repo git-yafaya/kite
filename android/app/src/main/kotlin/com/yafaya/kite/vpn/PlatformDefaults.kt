@@ -1,0 +1,139 @@
+// libbox PlatformInterface 中与 VPN 无关的部分: 用不到的功能一律报不支持, 网络信息从系统读取.
+package com.yafaya.kite.vpn
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.system.OsConstants
+import io.nekohasekai.libbox.BridgeOptions
+import io.nekohasekai.libbox.BridgeSession
+import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.InterfaceUpdateListener
+import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.LocalDNSTransport
+import io.nekohasekai.libbox.NeighborUpdateListener
+import io.nekohasekai.libbox.NetworkInterfaceIterator
+import io.nekohasekai.libbox.Notification
+import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.PlatformUser
+import io.nekohasekai.libbox.ShellSession
+import io.nekohasekai.libbox.StringIterator
+import io.nekohasekai.libbox.WIFIState
+import java.net.NetworkInterface
+import io.nekohasekai.libbox.NetworkInterface as LibboxInterface
+
+interface PlatformDefaults : PlatformInterface {
+    val context: Context
+    val networkMonitor: DefaultNetworkMonitor
+
+    override fun usePlatformAutoDetectInterfaceControl() = true
+
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = networkMonitor.start(listener)
+
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) = networkMonitor.stop()
+
+    override fun getInterfaces(): NetworkInterfaceIterator {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val systemInterfaces = NetworkInterface.getNetworkInterfaces().toList().associateBy { it.name }
+        val result = connectivity.allNetworks.mapNotNull { network ->
+            val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
+            val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
+            val system = systemInterfaces[link.interfaceName] ?: return@mapNotNull null
+            LibboxInterface().apply {
+                index = system.index
+                mtu = system.mtu
+                name = system.name
+                // 链路本地 IPv6 带 %网卡 后缀, 内核用 netip.MustParsePrefix 解析, 带后缀会 panic
+                addresses = StringList(system.interfaceAddresses.map { "${it.address.hostAddress!!.substringBefore('%')}/${it.networkPrefixLength}" })
+                flags = interfaceFlags(caps, system)
+                type = interfaceType(caps)
+                dnsServer = StringList(link.dnsServers.mapNotNull { it.hostAddress })
+                gateway = StringList(link.routes.filter { it.destination.prefixLength == 0 && it.gateway != null && !it.gateway!!.isAnyLocalAddress }.mapNotNull { it.gateway!!.hostAddress })
+                metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }
+        }
+        return InterfaceList(result)
+    }
+
+    override fun underNetworkExtension() = false
+
+    override fun underAppStore() = false
+
+    override fun includeAllNetworks() = false
+
+    override fun clearDNSCache() {}
+
+    // 返回 null 时内核使用自身的 DNS 实现; 配置里不要用 type 为 local 的 DNS 服务器.
+    override fun localDNSTransport(): LocalDNSTransport? = null
+
+    override fun readWIFIState(): WIFIState? = null
+
+    override fun registerMyInterface(name: String) {}
+
+    override fun sendNotification(notification: Notification) {}
+
+    override fun cancelNotification(identifier: String, typeID: Int) {}
+
+    override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
+        unsupported("find connection owner")
+
+    override fun startNeighborMonitor(listener: NeighborUpdateListener): Unit = unsupported("neighbor monitor")
+
+    override fun closeNeighborMonitor(listener: NeighborUpdateListener) {}
+
+    override fun usePlatformShell() = false
+
+    override fun checkPlatformShell(): Unit = unsupported("platform shell")
+
+    override fun openShellSession(user: PlatformUser, command: String, environ: StringIterator, term: String, rows: Int, cols: Int): ShellSession =
+        unsupported("shell session")
+
+    override fun lookupUser(username: String): PlatformUser = unsupported("lookup user")
+
+    override fun lookupSFTPServer(): String = unsupported("sftp server")
+
+    override fun readSystemSSHHostKey(): String = unsupported("ssh host key")
+
+    override fun tailscaleHostname() = ""
+
+    override fun usePlatformBridge() = false
+
+    override fun createBridge(options: BridgeOptions): BridgeSession = unsupported("bridge")
+}
+
+private fun unsupported(feature: String): Nothing = throw UnsupportedOperationException("kite: $feature is not supported")
+
+private fun interfaceType(caps: NetworkCapabilities) = when {
+    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+    else -> Libbox.InterfaceTypeOther
+}
+
+private fun interfaceFlags(caps: NetworkCapabilities, system: NetworkInterface): Int {
+    var flags = 0
+    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) flags = OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+    if (system.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
+    if (system.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
+    if (system.supportsMulticast()) flags = flags or OsConstants.IFF_MULTICAST
+    return flags
+}
+
+/** gomobile 的迭代器接口只能由调用方实现, 这里用 List 包一层. */
+class StringList(private val items: List<String>) : StringIterator {
+    private var position = 0
+
+    override fun len() = items.size
+
+    override fun hasNext() = position < items.size
+
+    override fun next() = items[position++]
+}
+
+private class InterfaceList(private val items: List<LibboxInterface>) : NetworkInterfaceIterator {
+    private var position = 0
+
+    override fun hasNext() = position < items.size
+
+    override fun next() = items[position++]
+}

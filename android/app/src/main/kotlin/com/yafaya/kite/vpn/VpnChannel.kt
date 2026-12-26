@@ -1,0 +1,112 @@
+// 平台通道的 Kotlin 侧: kite/vpn 启停 VPN, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
+package com.yafaya.kite.vpn
+
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
+
+class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler, EventChannel.StreamHandler,
+    PluginRegistry.ActivityResultListener {
+    private companion object {
+        const val REQUEST_VPN_PERMISSION = 0x4b49
+    }
+
+    private lateinit var methodChannel: MethodChannel
+    private lateinit var statusChannel: EventChannel
+    private var binding: ActivityPluginBinding? = null
+    private var statusListener: ((VpnStatus) -> Unit)? = null
+
+    // 等待用户授权时暂存的启动请求
+    private var pendingStart: Pair<String, MethodChannel.Result>? = null
+
+    override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        methodChannel = MethodChannel(engine.binaryMessenger, "kite/vpn").apply { setMethodCallHandler(this@VpnChannel) }
+        statusChannel = EventChannel(engine.binaryMessenger, "kite/vpn/status").apply { setStreamHandler(this@VpnChannel) }
+    }
+
+    override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        methodChannel.setMethodCallHandler(null)
+        statusChannel.setStreamHandler(null)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        val activity = binding!!.activity
+        when (call.method) {
+            "start" -> {
+                val config = call.arguments as String
+                val permission = VpnService.prepare(activity)
+                if (permission == null) {
+                    launch(activity, config, result)
+                } else {
+                    pendingStart = config to result
+                    activity.startActivityForResult(permission, REQUEST_VPN_PERMISSION)
+                }
+            }
+            "stop" -> {
+                KiteVpnService.stop(activity)
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQUEST_VPN_PERMISSION) return false
+        val (config, result) = pendingStart!!
+        pendingStart = null
+        if (resultCode == Activity.RESULT_OK) {
+            launch(binding!!.activity, config, result)
+        } else {
+            result.error("VPN_DENIED", "VPN permission denied by user", null)
+        }
+        return true
+    }
+
+    /** 启动服务, 等状态变成 started 或 stopped 后再回复 Dart. */
+    private fun launch(activity: Activity, config: String, result: MethodChannel.Result) {
+        VpnState.addListener(object : (VpnStatus) -> Unit {
+            override fun invoke(status: VpnStatus) {
+                when (status) {
+                    VpnStatus.started -> result.success(null)
+                    VpnStatus.stopped -> result.error("START_FAILED", VpnState.lastError, null)
+                    else -> return
+                }
+                VpnState.removeListener(this)
+            }
+        })
+        KiteVpnService.start(activity, config)
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        events.success(VpnState.status.name)
+        val listener: (VpnStatus) -> Unit = { events.success(it.name) }
+        statusListener = listener
+        VpnState.addListener(listener)
+    }
+
+    override fun onCancel(arguments: Any?) {
+        statusListener?.let(VpnState::removeListener)
+        statusListener = null
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        this.binding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivity() {
+        binding?.removeActivityResultListener(this)
+        binding = null
+    }
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
+
+    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+}
