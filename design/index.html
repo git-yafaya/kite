@@ -250,6 +250,8 @@ button.card .card-head { height: 21px; }
 .add .fill { height: 52px; border-radius: 26px; margin-top: 16px; }
 .add .plain.danger { color: var(--danger); }
 .add .plain { margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--muted); }
+.dialog > p:empty { display: none; }
+#confirmText { margin-top: 12px; font-size: 15px; line-height: 22px; color: var(--muted); }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .snack { position: absolute; inset: auto 16px 100px; z-index: 7; padding: 14px 16px; border-radius: 16px; background: var(--ink); color: var(--paper); font-size: 15px; visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
 .snack.open { visibility: visible; opacity: 1; transition-delay: 0s; }
@@ -405,6 +407,10 @@ button.card .card-head { height: 21px; }
         <button class="toggle" role="switch" aria-checked="false" data-act="toggle"><span class="grow">从最近任务中隐藏</span><span class="switch"></span></button>
       </div>
       <div class="card group"><button class="toggle"><span class="grow">添加控制中心开关</span><svg class="ic"><use href="#i-add"/></svg></button></div>
+      <div class="card group">
+        <button class="toggle" data-act="exportBackup"><span class="grow">导出备份</span></button>
+        <button class="toggle" data-act="restoreBackup"><span class="grow">恢复备份</span></button>
+      </div>
     </div>
   </section>
 
@@ -514,10 +520,11 @@ button.card .card-head { height: 21px; }
     <button class="btn plain danger" data-act="deleteRule" id="deleteRule">删除</button>
   </div></div>
 
-  <!-- 确认删除 -->
-  <div class="scrim" id="confirmDialog"><div class="dialog" role="dialog" aria-label="确认删除">
+  <!-- 确认删除, 导出和恢复备份 -->
+  <div class="scrim" id="confirmDialog"><div class="dialog" role="dialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
     <h2 id="confirmTitle"></h2>
-    <div class="actions"><button class="btn" data-act="back">取消</button><button class="btn danger" data-act="confirm">删除</button></div>
+    <p id="confirmText"></p>
+    <div class="actions"><button class="btn" data-act="back">取消</button><button class="btn danger" data-act="confirm" id="confirmOk"></button></div>
   </div></div>
 
   <div class="snack" id="snack" role="status"></div>
@@ -685,7 +692,8 @@ const open = id => { $(id).classList.add('open'); layers.push(id); };
 const back = () => { const id = layers.pop(); if (id) $(id).classList.remove('open'); };
 let snackTimer, onConfirm;
 const snack = text => { $('snack').textContent = text; $('snack').classList.add('open'); clearTimeout(snackTimer); snackTimer = setTimeout(() => $('snack').classList.remove('open'), 3000); };
-const ask = (name, done) => { $('confirmTitle').textContent = `删除「${name}」？`; onConfirm = done; open('confirmDialog'); };
+const confirm = (title, text, ok, done) => { $('confirmTitle').textContent = title; $('confirmText').textContent = text; $('confirmOk').textContent = ok; $('confirmOk').classList.toggle('danger', ok === '删除'); onConfirm = done; open('confirmDialog'); };
+const ask = (name, done) => confirm(`删除「${name}」？`, '', '删除', done);
 const later = (ms, fn) => setTimeout(() => { fn(); render(); }, ms);
 const dropGone = () => { if (state.selected !== 'auto' && !state.nodes.some(n => n.id === state.selected)) state.selected = 'auto'; if (!state.nodes.length) disconnect(); };
 const disconnect = () => Object.assign(state, { vpn: 'off', testing: false, exiting: false, traffic: [], total: { up: 0, down: 0 }, logs: [], flows: [] });
@@ -771,6 +779,9 @@ const acts = {
   deleteSub: () => ask('sub.example.com', () => { state.nodes = state.nodes.filter(n => !n.sub); dropGone(); }),
   confirm() { back(); onConfirm(); },
   refresh: () => snack('订阅已更新'),
+  // App 里确认后打开系统的保存界面, 恢复则先打开系统的选文件界面
+  exportBackup: () => confirm('导出备份', '备份中有节点密码和订阅地址，请勿分享给他人。', '导出', () => snack('备份已导出')),
+  restoreBackup: () => confirm('恢复备份？', '备份中有 5 个节点、3 条规则。恢复后会替换当前的节点、规则和设置。', '恢复', () => { state.nodes = demoNodes(); dropGone(); snack('备份已恢复'); }),
   open(b) {
     // 刚打开时只有还连着的那几条
     if (b.dataset.page === 'flowPage') { state.flows = []; if (state.vpn === 'on') demoSites.slice(0, 5).forEach(addFlow); }
