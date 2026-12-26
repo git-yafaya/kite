@@ -22,6 +22,7 @@ import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -96,6 +97,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
                 }
                 server.startOrReloadService(config, OverrideOptions())
                 commandServer = server
+                applySelection(config)
                 VpnState.post(VpnStatus.started)
             } catch (e: Exception) {
                 Log.e("Kite", "start kernel", e)
@@ -109,6 +111,16 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
                 VpnState.post(VpnStatus.stopped, e.message ?: e.toString())
             }
         }
+    }
+
+    /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次. */
+    private fun applySelection(config: String) {
+        val json = JSONObject(config)
+        val selector = json.getJSONArray("outbounds").getJSONObject(0)
+        val mode = json.getJSONObject("experimental").getJSONObject("clash_api").getString("default_mode")
+        val client = Libbox.newStandaloneCommandClient()
+        client.setClashMode(mode)
+        client.selectOutbound(selector.getString("tag"), selector.getString("default"))
     }
 
     private fun stopKernel() {

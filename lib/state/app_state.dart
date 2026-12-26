@@ -140,6 +140,7 @@ class AppState extends ChangeNotifier {
     buildConfig(
       nodes: _nodes,
       selected: _selected,
+      mode: _mode,
       clashAddress: _clashAddress,
       clashSecret: _api.secret,
       appScope: _appScope,
@@ -160,6 +161,7 @@ class AppState extends ChangeNotifier {
     _mode = mode;
     notifyListeners();
     await _prefs.setString(_modeKey, mode.name);
+    await _saveTileConfig();
     if (_status == VpnStatus.started) await _api.setMode(mode.clashName);
   }
 
@@ -320,7 +322,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     if (status != VpnStatus.started) return;
 
-    // 内核会恢复它自己缓存的模式和节点, 以 App 里的选择为准覆盖一次.
+    // 启动途中改的模式和节点没赶上这次的配置, 在这里补上.
     await _api.setMode(_mode.clashName);
     await _api.select(proxyTag, _selected);
     final autoPick = await _api.selected(autoTag);

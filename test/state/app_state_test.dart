@@ -164,7 +164,7 @@ void main() {
     expect(config['inbounds'].single['type'], 'tun');
   });
 
-  test('未连接时改节点或分应用名单, 磁贴用的配置跟着更新, 删光后清除', () async {
+  test('未连接时改节点, 模式或分应用名单, 磁贴用的配置跟着更新, 删光后清除', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');
     final id = state.nodes.single.id;
@@ -180,6 +180,12 @@ void main() {
     expect(calls.single.method, 'saveConfig');
     final scoped = jsonDecode(calls.single.arguments as String) as Map;
     expect(scoped['inbounds'].single['include_package'], contains('app.a'));
+
+    calls.clear();
+    await state.setMode(RouteMode.global);
+    expect(calls.single.method, 'saveConfig');
+    final global = jsonDecode(calls.single.arguments as String) as Map;
+    expect(global['experimental']['clash_api']['default_mode'], 'Global');
 
     calls.clear();
     await state.removeNode(id);

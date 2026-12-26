@@ -8,6 +8,7 @@ void main() {
     final config = buildConfig(
       nodes: nodes,
       selected: nodes.last.id,
+      mode: RouteMode.global,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
     );
@@ -24,6 +25,7 @@ void main() {
     expect(config['experimental']['clash_api'], {
       'external_controller': '127.0.0.1:9797',
       'secret': 'secret',
+      'default_mode': 'Global',
     });
   });
 
@@ -31,21 +33,33 @@ void main() {
     final config = buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
       selected: autoTag,
+      mode: RouteMode.rule,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
     );
     for (final rules in [config['route']['rules'], config['dns']['rules']]) {
       final list = rules as List;
-      final modes = list.lastIndexWhere((r) => r.containsKey('clash_mode'));
+      final modes = list.lastIndexWhere(
+        (r) => {'Global', 'Direct'}.contains(r['clash_mode']),
+      );
       final ruleSet = list.indexWhere((r) => r.containsKey('rule_set'));
       expect(modes, lessThan(ruleSet));
     }
+    // 三种模式都要在规则里出现, 否则内核不认, 切换会被忽略.
+    expect(
+      {
+        for (final rule in config['dns']['rules'] as List)
+          if (rule['clash_mode'] != null) rule['clash_mode'],
+      },
+      {for (final mode in RouteMode.values) mode.clashName},
+    );
   });
 
   test('分应用: 仅选中时始终带上 Kite, 名单为空也不会变成全部走代理', () {
     Map<String, dynamic> tun(AppScope scope, Set<String> apps) => buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
       selected: autoTag,
+      mode: RouteMode.rule,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
       appScope: scope,

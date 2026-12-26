@@ -33,12 +33,14 @@ const _ruleSetBase = 'https://raw.githubusercontent.com/SagerNet';
 Map<String, dynamic> buildConfig({
   required List<Node> nodes,
   required String selected,
+  required RouteMode mode,
   required String clashAddress,
   required String clashSecret,
   AppScope appScope = AppScope.all,
   Set<String> scopedApps = const {},
 }) {
   final nodeTags = [for (final node in nodes) node.id];
+  final ruleMode = RouteMode.rule.clashName;
   final globalMode = RouteMode.global.clashName;
   final directMode = RouteMode.direct.clashName;
 
@@ -56,7 +58,8 @@ Map<String, dynamic> buildConfig({
       'rules': [
         {'clash_mode': directMode, 'server': _localDns},
         {'clash_mode': globalMode, 'server': _remoteDns},
-        {'rule_set': _geositeCn, 'server': _localDns},
+        // 内核只认规则里出现过的模式, 少了 Rule 就切不回规则模式.
+        {'clash_mode': ruleMode, 'rule_set': _geositeCn, 'server': _localDns},
       ],
       'final': _remoteDns,
       // tun 会先在本地接受连接, 服务器没有 IPv6 出口时应用无法自动退回 IPv4.
@@ -131,7 +134,11 @@ Map<String, dynamic> buildConfig({
     ],
     'experimental': {
       'cache_file': {'enabled': true},
-      'clash_api': {'external_controller': clashAddress, 'secret': clashSecret},
+      'clash_api': {
+        'external_controller': clashAddress,
+        'secret': clashSecret,
+        'default_mode': mode.clashName,
+      },
     },
   };
 }
