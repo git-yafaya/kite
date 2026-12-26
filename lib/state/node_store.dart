@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/backup.dart';
 import '../config/node.dart';
 import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
@@ -41,6 +42,7 @@ class NodeStore {
   Future<void> _editing = Future.value();
   bool _checked = false;
   String? _problem;
+  int _restoreRevision = 0;
 
   Future<void> select(String id) {
     selected = id;
@@ -69,18 +71,20 @@ class NodeStore {
   Future<int> addSubscription(Uri url) async {
     final existing = subscriptions.where((s) => s.url == url).firstOrNull;
     if (existing != null) return refresh(existing);
+    final revision = _restoreRevision;
     final result = parseSubscription(await fetchSubscription(url));
     final source = Subscription.create(url);
-    await _edit(() => _replace(source.id, result.nodes, add: source));
+    await _edit(() => _replace(source.id, result.nodes, revision, add: source));
     return result.skipped;
   }
 
   Future<int> refresh(Subscription source) async {
     refreshing.add(source.id);
+    final revision = _restoreRevision;
     _changed();
     try {
       final result = parseSubscription(await fetchSubscription(source.url));
-      await _edit(() => _replace(source.id, result.nodes));
+      await _edit(() => _replace(source.id, result.nodes, revision));
       return result.skipped;
     } finally {
       refreshing.remove(source.id);
@@ -104,9 +108,13 @@ class NodeStore {
 
   Future<bool> _replace(
     String id,
-    List<Node> fresh, {
+    List<Node> fresh,
+    int revision, {
     Subscription? add,
   }) async {
+    if (revision != _restoreRevision) {
+      throw const SubscriptionException('已恢复备份，旧的订阅请求已取消');
+    }
     final old = nodes.where((node) => node.subscriptionId == id).toList();
     final adopted = adoptNodes(subscriptionId: id, old: old, fresh: fresh);
     if (jsonEncode(adopted) == jsonEncode(old)) return false;
@@ -135,6 +143,18 @@ class NodeStore {
     await _apply();
   }
 
+  /// 一次性替换已校验的备份，复用编辑队列，避免旧下载覆盖刚恢复的节点。
+  Future<void> restore(Backup backup, Future<void> Function() settings) =>
+      _edit(() async {
+        await settings();
+        _restoreRevision++;
+        return _persist(
+          backup.nodes,
+          sources: backup.subscriptions,
+          selection: backup.selected,
+        );
+      });
+
   Future<bool> _save(
     List<Node> next,
     List<Node> input, {
@@ -151,17 +171,27 @@ class NodeStore {
         problem = error.message;
       }
     }
+    return _persist(next, sources: sources, problem: problem);
+  }
+
+  Future<bool> _persist(
+    List<Node> next, {
+    List<Subscription>? sources,
+    String? selection,
+    String? problem,
+  }) async {
     _checked = true;
     _problem = problem;
     nodes = next;
     if (sources != null) subscriptions = sources;
-    final reset =
-        selected != autoTag && !nodes.any((node) => node.id == selected);
-    if (reset) selected = autoTag;
+    final previous = selected;
+    selected =
+        selection ??
+        (nodes.any((node) => node.id == previous) ? previous : autoTag);
     if (sources != null) {
       await _prefs.setString('subscriptions', jsonEncode(sources));
     }
-    if (reset) await _prefs.setString('selected', selected);
+    if (previous != selected) await _prefs.setString('selected', selected);
     await _prefs.setString('nodes', jsonEncode(nodes));
     return true;
   }

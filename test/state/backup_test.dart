@@ -1,0 +1,285 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/config/singbox_config.dart';
+import 'package:kite/config/site_rule.dart';
+import 'package:kite/state/app_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  final messenger =
+      TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+  final calls = <MethodCall>[];
+  late MockStreamHandlerEventSink events;
+  Uint8List? file;
+  String? name;
+  bool cancelSave = false;
+  bool reject = false;
+  const remote = 'https://sub.example/feed?token=fixture';
+  Map<String, Object> source() => {
+    'clash_secret': 'only-on-source',
+    'nodes': jsonEncode([
+      {
+        'id': 'one',
+        'name': 'JP',
+        'subscription': 'sub',
+        'outbound': {
+          'type': 'hysteria2',
+          'server': 'node.example',
+          'server_port': 443,
+          'password': 'sample-only',
+          'tls': {'enabled': true},
+        },
+      },
+    ]),
+    'subscriptions': jsonEncode([
+      {'url': remote, 'id': 'sub'},
+    ]),
+    'selected': 'one',
+    'mode': 'global',
+    'app_scope': 'include',
+    'scoped_apps': <String>['com.example.app'],
+    'site_rules': jsonEncode([
+      {'site': 'example.com', 'direct': true},
+    ]),
+    'block_ads': true,
+    'appearance': 'dark',
+    'connect_on_boot': true,
+    'connect_on_launch': true,
+    'hidden_from_recents': true,
+  };
+  Future<AppState> load(Map<String, Object> prefs) async {
+    SharedPreferences.setMockInitialValues(prefs);
+    final state = await AppState.load();
+    await pumpEventQueue();
+    addTearDown(state.dispose);
+    return state;
+  }
+
+  setUp(() {
+    file = null;
+    name = null;
+    cancelSave = false;
+    reject = false;
+    calls.clear();
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          events = sink;
+          sink.success('stopped');
+        },
+      ),
+    );
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      calls.add(call);
+      if (call.method == 'checkConfig' && reject) {
+        throw PlatformException(
+          code: 'INVALID_CONFIG',
+          message: 'initialize outbound[2]: TLS required',
+        );
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
+      c,
+    ) async {
+      calls.add(c);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/backup'), (
+      c,
+    ) async {
+      if (c.method == 'pick') return file;
+      expect(c.method, 'save');
+      if (cancelSave) return false;
+      name = c.arguments['name'] as String;
+      file = c.arguments['bytes'] as Uint8List;
+      return true;
+    });
+  });
+
+  test('存量坏节点未修复前不导出无法使用的备份', () async {
+    final s = await load(source());
+    reject = true;
+    await expectLater(
+      s.exportBackup(),
+      throwsA(
+        isA<ConfigNotApplied>().having(
+          (e) => e.reason,
+          '指出出错节点',
+          contains('JP'),
+        ),
+      ),
+    );
+    expect(file, isNull);
+    expect(name, isNull);
+  });
+
+  test('导出只包含可迁移设置，预览和取消都不修改数据', () async {
+    final original = await load(source());
+    expect(await original.exportBackup(), isTrue);
+    expect(name, matches(r'^kite-backup-\d{4}-\d{2}-\d{2}\.json$'));
+    final text = utf8.decode(file!);
+    expect(text, contains('sample-only'));
+    expect(text, contains(remote));
+    for (final key in [
+      'only-on-source',
+      'clash_secret',
+      'traffic',
+      'delays',
+      'cache_file',
+      'clash_api',
+    ]) {
+      expect(text, isNot(contains(key)));
+    }
+    final s = await load({'clash_secret': 'destination'});
+    calls.clear();
+    final preview = (await s.pickBackup())!;
+    expect(preview.nodes.single.name, 'JP');
+    expect(preview.siteRules.single.site, 'example.com');
+    expect(s.nodes, isEmpty);
+    expect(s.appearance.value, Appearance.system);
+    cancelSave = true;
+    expect(await s.exportBackup(), isFalse);
+    file = null;
+    expect(await s.pickBackup(), isNull);
+    expect(calls, isEmpty);
+    expect((await SharedPreferences.getInstance()).getKeys(), {'clash_secret'});
+  });
+
+  test('连接中整份恢复只检查与重载一次，使用本机密钥且重开后设置仍在', () async {
+    final original = await load(source());
+    await original.exportBackup();
+    final s = await load({'clash_secret': 'destination'});
+    await s.importText('hy2://test@old.example#old');
+    await s.saveSiteRule(const SiteRule(site: 'old.example', direct: false));
+    events.success('started');
+    await pumpEventQueue();
+    calls.clear();
+    final preview = (await s.pickBackup())!;
+    await s.restoreBackup(preview);
+    expect(calls.map((c) => c.method), [
+      'checkConfig',
+      'setConnectOnBoot',
+      'setHiddenFromRecents',
+      'start',
+    ]);
+    expect(calls[1].arguments, isTrue);
+    expect(calls[2].arguments, isTrue);
+    final start = calls.last.arguments['config'] as String;
+    expect(calls.first.arguments, start);
+    expect(start, isNot(contains('old.example')));
+    final json = jsonDecode(start);
+    expect(json['experimental']['clash_api']['secret'], 'destination');
+    expect(json['experimental']['clash_api']['default_mode'], 'Global');
+    expect(json['outbounds'][0]['default'], 'one');
+    expect(json['inbounds'][0]['include_package'], contains('com.example.app'));
+    expect(start, contains('ads-all'));
+    expect(s.appearance.value, Appearance.dark);
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.selected, 'one');
+    expect(reloaded.nodes.single.subscriptionId, 'sub');
+    expect(reloaded.subscriptions.single.url.toString(), remote);
+    expect(reloaded.mode, RouteMode.global);
+    expect(reloaded.appScope, AppScope.include);
+    expect(reloaded.scopedApps, {'com.example.app'});
+    expect(reloaded.siteRules.single.site, 'example.com');
+    expect(
+      reloaded.blockAds &&
+          reloaded.connectOnBoot &&
+          reloaded.connectOnLaunch &&
+          reloaded.hiddenFromRecents,
+      isTrue,
+    );
+    expect(reloaded.appearance.value, Appearance.dark);
+  });
+
+  test('文件损坏或内核拒绝时不写偏好、不动当前连接、不同步系统开关', () async {
+    final original = await load(source());
+    await original.exportBackup();
+    final saved = file;
+    final s = await load({'clash_secret': 'destination'});
+    await s.importText('hy2://demo@old.example#old');
+    final prefs = await SharedPreferences.getInstance();
+    final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
+    events.success('started');
+    await pumpEventQueue();
+    calls.clear();
+    file = Uint8List.fromList([255, 254]);
+    await expectLater(s.pickBackup(), throwsFormatException);
+    file = utf8.encode('{"format":"kite-backup","version":42}');
+    await expectLater(s.pickBackup(), throwsFormatException);
+    file = saved;
+    reject = true;
+    await expectLater(
+      s.restoreBackup((await s.pickBackup())!),
+      throwsA(isA<ConfigNotApplied>()),
+    );
+    expect(calls.single.method, 'checkConfig');
+    expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before);
+    expect(s.nodes.single.name, 'old');
+    expect(s.status, VpnStatus.started);
+  });
+
+  test('空备份清除节点、恢复关闭的开关并断开', () async {
+    final empty = await load({});
+    await empty.exportBackup();
+    final s = await load(source());
+    events.success('started');
+    await pumpEventQueue();
+    calls.clear();
+    await s.restoreBackup((await s.pickBackup())!);
+    expect(calls.map((c) => c.method), [
+      'setConnectOnBoot',
+      'setHiddenFromRecents',
+      'clearConfig',
+      'stop',
+    ]);
+    expect(calls.first.arguments, isFalse);
+    expect(calls[1].arguments, isFalse);
+    expect(s.nodes, isEmpty);
+    expect(s.subscriptions, isEmpty);
+    expect(s.selected, autoTag);
+    expect(s.appearance.value, Appearance.system);
+    expect(
+      s.connectOnBoot || s.connectOnLaunch || s.hiddenFromRecents,
+      isFalse,
+    );
+  });
+
+  test('晚到的订阅下载不会把已替换的节点加回来', () async {
+    final empty = await load({});
+    await empty.exportBackup();
+    final s = await load({});
+    final reply = Completer<void>(), request = Completer<void>();
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((r) async {
+      request.complete();
+      await reply.future;
+      r.response.write(
+        base64.encode(utf8.encode('hy2://example@old.example#old')),
+      );
+      await r.response.close();
+    });
+    final old = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = old);
+    final adding = s.addSubscription(
+      Uri.parse('http://127.0.0.1:${server.port}/sub'),
+    );
+    await request.future;
+    await s.restoreBackup((await s.pickBackup())!);
+    reply.complete();
+    await expectLater(adding, throwsA(isA<SubscriptionException>()));
+    expect(s.subscriptions, isEmpty);
+    expect(s.nodes, isEmpty);
+  });
+}

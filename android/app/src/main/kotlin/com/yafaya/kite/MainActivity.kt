@@ -1,6 +1,7 @@
 package com.yafaya.kite
 
 import com.yafaya.kite.apps.AppsChannel
+import com.yafaya.kite.system.BackupChannel
 import com.yafaya.kite.system.SystemChannel
 import com.yafaya.kite.vpn.VpnChannel
 import io.flutter.embedding.android.FlutterActivity
@@ -12,5 +13,6 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(VpnChannel())
         flutterEngine.plugins.add(AppsChannel())
         flutterEngine.plugins.add(SystemChannel())
+        flutterEngine.plugins.add(BackupChannel())
     }
 }

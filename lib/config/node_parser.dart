@@ -19,7 +19,8 @@ List<Node> parseNodes(String input) {
 }
 
 /// 编辑单个出站时沿用节点的 ID 和名称，不把粘贴的 tag 写回出站。
-Map<String, dynamic> parseOutbound(String text) => _outbound(_decode(text));
+Map<String, dynamic> parseOutbound(String text) =>
+    checkedOutbound(_decode(text));
 
 /// 系统的报错是英文且不带行号, 换成能直接照着改的说法.
 Object? _decode(String text) {
@@ -31,7 +32,8 @@ Object? _decode(String text) {
   }
 }
 
-Map<String, dynamic> _outbound(Object? entry) {
+/// 分享配置、编辑器和备份都遵循同一组出站约束。
+Map<String, dynamic> checkedOutbound(Object? entry) {
   if (entry is! Map<String, dynamic> || entry['type'] is! String) {
     throw const FormatException('出站缺少 type 字段');
   }
@@ -61,7 +63,7 @@ List<Node> _parseJson(String text) {
     final tag = entry is Map ? entry['tag'] : null;
     final name = tag is String && tag.isNotEmpty ? tag : null;
     try {
-      final outbound = _outbound(entry);
+      final outbound = checkedOutbound(entry);
       final server = outbound['server'];
       nodes.add(
         Node.create(

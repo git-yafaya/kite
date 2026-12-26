@@ -1,0 +1,126 @@
+// 由系统选择备份文件。只在本次操作中使用授权，不申请整个存储空间的访问权限。
+package com.yafaya.kite.system
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import io.flutter.embedding.engine.plugins.FlutterPlugin
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.PluginRegistry
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import kotlin.concurrent.thread
+
+internal const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+internal class BackupTooLarge : IOException()
+
+/** 网盘返回的流不一定预先知道长度，读取时就限制总字节数。 */
+internal fun readBackupBytes(input: InputStream): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    val chunk = ByteArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+        val count = input.read(chunk)
+        if (count < 0) return bytes.toByteArray()
+        if (bytes.size() + count > MAX_BACKUP_BYTES) throw BackupTooLarge()
+        bytes.write(chunk, 0, count)
+    }
+}
+
+class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
+    PluginRegistry.ActivityResultListener {
+    private companion object {
+        const val REQUEST_DOCUMENT = 0x4b42
+    }
+
+    private class Pending(val result: MethodChannel.Result, val bytes: ByteArray?)
+
+    private lateinit var channel: MethodChannel
+    private var binding: ActivityPluginBinding? = null
+    private var pending: Pending? = null
+
+    override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        channel = MethodChannel(engine.binaryMessenger, "kite/backup")
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        channel.setMethodCallHandler(null)
+        pending = null
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        this.binding = binding
+        binding.addActivityResultListener(this)
+    }
+
+    override fun onDetachedFromActivity() {
+        binding?.removeActivityResultListener(this)
+        binding = null
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (pending != null) return result.error("BACKUP_BUSY", "文件选择器已打开", null)
+        val intent = when (call.method) {
+            "save" -> Intent(Intent.ACTION_CREATE_DOCUMENT).putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
+            "pick" -> Intent(Intent.ACTION_OPEN_DOCUMENT)
+            else -> return result.notImplemented()
+        }
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        val bytes = if (call.method == "save") call.argument<ByteArray>("bytes")!! else null
+        if (bytes != null && bytes.size > MAX_BACKUP_BYTES) {
+            return result.error("BACKUP_SIZE", "备份超过 8 MiB，无法导出", null)
+        }
+        // 网盘可能把 JSON 标成普通文本或二进制文件，交给 Dart 校验实际内容。
+        intent.type = if (bytes == null) "*/*" else "application/json"
+        pending = Pending(result, bytes)
+        try {
+            binding!!.activity.startActivityForResult(intent, REQUEST_DOCUMENT)
+        } catch (_: ActivityNotFoundException) {
+            pending = null
+            result.error("NO_PICKER", "系统没有可用的文件选择器", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQUEST_DOCUMENT) return false
+        val task = pending ?: return false
+        pending = null
+        val bytes = task.bytes
+        if (resultCode != Activity.RESULT_OK) {
+            task.result.success(if (bytes == null) null else false)
+            return true
+        }
+        val uri = data?.data
+        if (uri == null) {
+            task.result.error("NO_DOCUMENT", "系统未返回文件位置", null)
+            return true
+        }
+        val resolver = binding!!.activity.contentResolver
+        thread(name = "kite-backup") {
+            try {
+                if (bytes == null) {
+                    val input = resolver.openInputStream(uri) ?: throw IOException()
+                    task.result.success(input.use(::readBackupBytes))
+                } else {
+                    val output = resolver.openOutputStream(uri, "wt") ?: throw IOException()
+                    output.use { it.write(bytes) }
+                    task.result.success(true)
+                }
+            } catch (_: BackupTooLarge) {
+                task.result.error("BACKUP_SIZE", "文件超过 8 MiB，请选择 Kite 导出的备份", null)
+            } catch (_: IOException) {
+                task.result.error("BACKUP_IO", if (bytes == null) "读取备份失败" else "写入备份失败", null)
+            } catch (_: SecurityException) {
+                task.result.error("BACKUP_ACCESS", "没有权限访问所选文件", null)
+            }
+        }
+        return true
+    }
+}

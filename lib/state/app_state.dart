@@ -6,12 +6,15 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/appearance.dart';
+import '../config/backup.dart';
 import '../config/config_error.dart';
 import '../config/hysteria2.dart';
 import '../config/node.dart';
 import '../config/singbox_config.dart';
 import '../config/site_rule.dart';
 import '../config/subscription.dart';
+import '../core/backup_channel.dart';
 import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
@@ -23,6 +26,8 @@ import 'node_store.dart';
 import 'node_tests.dart';
 import 'vpn_controller.dart';
 
+export '../config/appearance.dart' show Appearance;
+export '../config/backup.dart' show Backup;
 export '../core/clash_api.dart' show LogEntry, LogLevel;
 export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
@@ -35,9 +40,6 @@ export 'node_store.dart' show ConfigNotApplied;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
-
-/// 界面用浅色还是深色.
-enum Appearance { system, light, dark }
 
 const _clashAddress = '127.0.0.1:9797';
 const _modeKey = 'mode';
@@ -113,6 +115,7 @@ class AppState extends ChangeNotifier {
   RouteMode _mode;
   final _installedApps = InstalledApps();
   final _system = SystemChannel();
+  final _backupFiles = BackupChannel();
   AppScope _appScope;
   Set<String> _scopedApps;
   List<SiteRule> _siteRules;
@@ -199,19 +202,22 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> _config(List<Node> candidates) => buildConfig(
-    nodes: candidates,
-    selected: candidates.any((n) => n.id == selected) ? selected : autoTag,
-    mode: _mode,
-    clashAddress: _clashAddress,
-    clashSecret: _api.secret,
-    appScope: _appScope,
-    scopedApps: _scopedApps,
-    siteRules: _siteRules,
-    blockAds: _blockAds,
-  );
+  Map<String, dynamic> _config(List<Node> candidates, {Backup? backup}) =>
+      buildConfig(
+        nodes: candidates,
+        selected:
+            backup?.selected ??
+            (candidates.any((n) => n.id == selected) ? selected : autoTag),
+        mode: backup?.mode ?? _mode,
+        clashAddress: _clashAddress,
+        clashSecret: _api.secret,
+        appScope: backup?.appScope ?? _appScope,
+        scopedApps: backup?.scopedApps ?? _scopedApps,
+        siteRules: backup?.siteRules ?? _siteRules,
+        blockAds: backup?.blockAds ?? _blockAds,
+      );
 
-  Future<void> _checkNodes(List<Node> candidates) async {
+  Future<void> _checkNodes(List<Node> candidates, {Backup? backup}) async {
     for (final node in candidates) {
       if (node.outbound['type'] != 'hysteria2') continue;
       try {
@@ -220,7 +226,7 @@ class AppState extends ChangeNotifier {
         throw FormatException('节点「${node.name}」：${error.message}');
       }
     }
-    final config = _config(candidates);
+    final config = _config(candidates, backup: backup);
     try {
       await _vpn.checkConfig(jsonEncode(config));
     } on FormatException catch (error) {
@@ -246,6 +252,72 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> disconnect() => _vpn.stop();
+
+  Future<bool> exportBackup() async {
+    await _store.ensureApplicable();
+    return _backupFiles.save(
+      jsonEncode(
+        Backup(
+          nodes: nodes,
+          subscriptions: subscriptions,
+          selected: selected,
+          mode: _mode,
+          appScope: _appScope,
+          scopedApps: _scopedApps,
+          siteRules: _siteRules,
+          blockAds: _blockAds,
+          appearance: _appearance.value,
+          connectOnBoot: _connectOnBoot,
+          connectOnLaunch: _connectOnLaunch,
+          hiddenFromRecents: _hiddenFromRecents,
+        ),
+      ),
+    );
+  }
+
+  /// 预览只读取数据，用户确认后才调用 restoreBackup。
+  Future<Backup?> pickBackup() async {
+    final text = await _backupFiles.pick();
+    return text == null ? null : Backup.decode(text);
+  }
+
+  Future<void> restoreBackup(Backup backup) async {
+    if (backup.nodes.isNotEmpty) {
+      try {
+        await _checkNodes(backup.nodes, backup: backup);
+      } on FormatException catch (error) {
+        throw ConfigNotApplied(error.message);
+      }
+    }
+    await _store.restore(backup, () async {
+      // 不逐个调用设置方法，以免提前通知界面或用半份配置重载。
+      await Future.wait([
+        _system.setConnectOnBoot(backup.connectOnBoot),
+        _system.setHiddenFromRecents(backup.hiddenFromRecents),
+      ]);
+      await Future.wait([
+        _prefs.setString(_modeKey, backup.mode.name),
+        _prefs.setString(_appScopeKey, backup.appScope.name),
+        _prefs.setStringList(_scopedAppsKey, backup.scopedApps.toList()),
+        _prefs.setString(_siteRulesKey, jsonEncode(backup.siteRules)),
+        _prefs.setBool(_blockAdsKey, backup.blockAds),
+        _prefs.setString(_appearanceKey, backup.appearance.name),
+        _prefs.setBool(_connectOnBootKey, backup.connectOnBoot),
+        _prefs.setBool(_connectOnLaunchKey, backup.connectOnLaunch),
+        _prefs.setBool(_hiddenFromRecentsKey, backup.hiddenFromRecents),
+      ]);
+      _mode = backup.mode;
+      _appScope = backup.appScope;
+      _scopedApps = backup.scopedApps;
+      _siteRules = backup.siteRules;
+      _blockAds = backup.blockAds;
+      _connectOnBoot = backup.connectOnBoot;
+      _connectOnLaunch = backup.connectOnLaunch;
+      _hiddenFromRecents = backup.hiddenFromRecents;
+      _appearance.value = backup.appearance;
+      _autoPick = null;
+    });
+  }
 
   /// 实时日志, 只有连接后才能读.
   Stream<LogEntry> logs() => _api.logs();
