@@ -311,6 +311,25 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 60));
   });
 
+  test('重载途中从通知断开，待生效的改动只保存，不会重新连接', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    calls.clear();
+    statusSink.success('starting');
+    await pumpEventQueue();
+    final change = state.setBlockAds(true);
+    await pumpEventQueue();
+    statusSink.success('stopping');
+    await pumpEventQueue();
+    expect(calls, isEmpty);
+    // Android 已在 VpnState.publish 屏蔽旧任务迟到的 started。
+    statusSink.success('stopped');
+    await change;
+    expect(calls.single.method, 'saveConfig');
+    expect(launchJson(calls.single), contains('ads-all'));
+  });
+
   test('启动中只改模式和选择，结束后通过 clash_api 切换，不重载', () async {
     final server = await HttpServer.bind('127.0.0.1', 9797);
     addTearDown(() => server.close(force: true));

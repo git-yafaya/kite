@@ -112,7 +112,11 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             override fun invoke(status: VpnStatus) {
                 when (status) {
                     VpnStatus.started -> result.success(null)
-                    VpnStatus.stopped -> result.error("START_FAILED", VpnState.lastError, null)
+                    VpnStatus.stopped -> {
+                        val error = VpnState.lastError
+                        // 用户在重载中主动断开，当前请求到此为止。
+                        if (error == null) result.success(null) else result.error("START_FAILED", error, null)
+                    }
                     else -> return
                 }
                 VpnState.removeListener(this)

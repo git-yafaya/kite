@@ -26,19 +26,23 @@ object VpnState {
         private set
     private val autoListeners = mutableListOf<(String?) -> Unit>()
     private val listeners = mutableListOf<(VpnStatus) -> Unit>()
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
 
     /** 可在任意线程调用, 切到主线程后更新并通知. */
     fun post(status: VpnStatus, error: String? = null) {
-        main.post {
-            this.status = status
-            lastError = error
-            if (status != VpnStatus.started) {
-                node = null
-                autoId = null
-            }
-            listeners.toList().forEach { it(status) }
+        main.post { publish(status, error) }
+    }
+
+    internal fun publish(status: VpnStatus, error: String? = null) {
+        // 通知断开或 onRevoke 可以赶在重载完成之前。旧启动结果不能解锁下一次重载。
+        if (this.status == VpnStatus.stopping && status == VpnStatus.started) return
+        this.status = status
+        lastError = error
+        if (status != VpnStatus.started) {
+            node = null
+            autoId = null
         }
+        listeners.toList().forEach { it(status) }
     }
 
     fun postGroup(name: String, selectedAutoId: String?) {
