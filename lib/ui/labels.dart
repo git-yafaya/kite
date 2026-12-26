@@ -43,9 +43,18 @@ String appScopeLabel(AppState state) => switch (state.appScope) {
 bool delayTimedOut(AppState state, String? id) =>
     state.delays.containsKey(id) && state.delays[id] == null;
 
-/// 字节每秒转成带单位的文字, 按 1024 进位.
-String formatSpeed(int bytes) {
-  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
+String directReasonLabel(DirectReason reason) => switch (reason) {
+  DirectReason.mode => '直连模式',
+  DirectReason.siteRule => '规则',
+  DirectReason.lan => '局域网',
+  DirectReason.china => '国内',
+};
+
+String formatSpeed(int bytes) => '${formatBytes(bytes)}/s';
+
+/// 按 1024 进位.
+String formatBytes(int bytes) {
+  const units = ['B', 'KB', 'MB', 'GB'];
   var value = bytes.toDouble();
   var unit = 0;
   while (value >= 1024 && unit < units.length - 1) {

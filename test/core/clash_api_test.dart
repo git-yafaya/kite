@@ -27,6 +27,16 @@ void main() {
             '{"type":"warn","payload":"b"}\n'
             '{"type":"fatal","payload":"c"}\n',
           );
+        case '/connections':
+          response.write(
+            '{"connections":['
+            '{"id":"1","metadata":{"type":"tun/tun-in","host":"a.com",'
+            '"destinationIP":"192.0.2.1"},"upload":1,"download":2,'
+            '"chains":["n1","auto","proxy"],"rule":"final"},'
+            '{"id":"2","metadata":{"type":"mixed/exit-in","host":"",'
+            '"destinationIP":"192.0.2.2"},"upload":0,"download":0,'
+            '"chains":["direct"],"rule":"ip_is_private=true"}]}',
+          );
         case '/proxies/proxy':
           response.write('{"now":"auto"}');
         case '/proxies/ok/delay':
@@ -88,5 +98,31 @@ void main() {
     final api = ClashApi(address: '127.0.0.1:${cut.port}', secret: 's');
     addTearDown(api.close);
     expect(await api.traffic().toList(), [(up: 1, down: 2)]);
+  });
+
+  test('活动连接: 没有域名时用 IP, 出站取实际节点', () async {
+    expect(await api.connections().first, [
+      (
+        id: '1',
+        inbound: 'tun-in',
+        site: 'a.com',
+        outbound: 'n1',
+        rule: 'final',
+        bytes: 3,
+      ),
+      (
+        id: '2',
+        inbound: 'exit-in',
+        site: '192.0.2.2',
+        outbound: 'direct',
+        rule: 'ip_is_private=true',
+        bytes: 0,
+      ),
+    ]);
+  });
+
+  test('内核停了之后活动连接正常结束, 不抛错', () async {
+    await server.close(force: true);
+    expect(await api.connections().toList(), isEmpty);
   });
 }

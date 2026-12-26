@@ -1,12 +1,14 @@
-// 设置标签: 分应用代理, 外观, 日志, 版本.
+// 设置标签: 分应用代理, 规则, 外观, 流量去向, 日志, 版本.
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'app_scope_page.dart';
 import 'card_group.dart';
+import 'flow_page.dart';
 import 'labels.dart';
 import 'log_page.dart';
 import 'page_header.dart';
+import 'rule_page.dart';
 import 'sliding_selector.dart';
 import 'soft_card.dart';
 
@@ -32,6 +34,13 @@ class SettingsTab extends StatelessWidget {
         page: AppScopePage(state: state),
       ),
       const SizedBox(height: 12),
+      _LinkCard(
+        icon: Icons.rule_rounded,
+        label: '规则',
+        value: state.siteRules.isEmpty ? '' : '${state.siteRules.length} 条',
+        page: RulePage(state: state),
+      ),
+      const SizedBox(height: 12),
       SoftCard(
         child: Column(
           children: [
@@ -51,6 +60,12 @@ class SettingsTab extends StatelessWidget {
             ),
           ],
         ),
+      ),
+      const SizedBox(height: 12),
+      _LinkCard(
+        icon: Icons.route_rounded,
+        label: '流量去向',
+        page: FlowPage(state: state),
       ),
       const SizedBox(height: 12),
       _LinkCard(

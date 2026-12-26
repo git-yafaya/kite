@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/config/node.dart';
 import 'package:kite/config/singbox_config.dart';
+import 'package:kite/config/site_rule.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,6 +19,18 @@ void main() {
 
   // 测试绑定默认拦截网络请求, 这里要连本机的假 clash_api.
   HttpOverrides.global = null;
+
+  /// started 之后会访问 clash_api, 给一个只会空回应的假服务.
+  Future<void> serveClashApi() async {
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    server.listen((request) async {
+      if (request.uri.path == '/proxies/auto') {
+        request.response.write('{"now":"x"}');
+      }
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+  }
 
   setUp(() {
     calls.clear();
@@ -122,15 +135,7 @@ void main() {
   });
 
   test('分应用: 重新加载后保留, 连接中只在真的有变化时重载', () async {
-    // started 之后会访问 clash_api, 这里给一个只会空回应的假服务.
-    final server = await HttpServer.bind('127.0.0.1', 9797);
-    server.listen((request) async {
-      if (request.uri.path == '/proxies/auto') {
-        request.response.write('{"now":"x"}');
-      }
-      await request.response.close();
-    });
-    addTearDown(() => server.close(force: true));
+    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -152,6 +157,50 @@ void main() {
     addTearDown(reloaded.dispose);
     expect(reloaded.appScope, AppScope.all);
     expect(reloaded.scopedApps, {'a'});
+  });
+
+  test('规则: 同一网址只留一条, 重新加载后保留, 连接中改动才重载', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    Iterable<String> sites() =>
+        state.siteRules.map((rule) => '${rule.site} ${rule.direct}');
+    Future<void> add(String site, {bool direct = false, SiteRule? old}) =>
+        state.saveSiteRule(
+          SiteRule(site: site, direct: direct),
+          old: old,
+        );
+
+    calls.clear();
+    await add('a.com');
+    expect(calls.single.method, 'saveConfig');
+    expect(calls.single.arguments, contains('"domain_suffix":"a.com"'));
+    await add('b.com');
+    await add('c.com');
+    expect(sites(), ['c.com false', 'b.com false', 'a.com false']);
+    // 重复添加等于修改原来那条.
+    await add('b.com', direct: true);
+    expect(sites(), ['c.com false', 'b.com true', 'a.com false']);
+    // 改成已有的网址, 留在自己的位置, 去掉重复的.
+    await add('a.com', direct: true, old: state.siteRules.first);
+    expect(sites(), ['a.com true', 'b.com true']);
+    expect(starts(), isEmpty);
+
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.siteRules.map((rule) => rule.site), ['a.com', 'b.com']);
+
+    statusSink.success('started');
+    await pumpEventQueue();
+    await reloaded.saveSiteRule(
+      const SiteRule(site: 'a.com', direct: true),
+      old: reloaded.siteRules.first,
+    );
+    expect(starts(), isEmpty);
+    await reloaded.removeSiteRule(reloaded.siteRules.first);
+    expect(reloaded.siteRules.single.site, 'b.com');
+    expect(starts(), hasLength(1));
   });
 
   test('连接时把完整配置交给内核', () async {

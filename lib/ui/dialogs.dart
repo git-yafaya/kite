@@ -2,9 +2,11 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../config/site_rule.dart';
 import '../config/subscription.dart';
 import '../state/app_state.dart';
 import 'messages.dart';
+import 'sliding_selector.dart';
 import 'theme.dart';
 
 Future<T?> _showCentered<T>(BuildContext context, Widget dialog) =>
@@ -12,7 +14,7 @@ Future<T?> _showCentered<T>(BuildContext context, Widget dialog) =>
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭',
-      barrierColor: Colors.black38,
+      barrierColor: Theme.of(context).dialogTheme.barrierColor!,
       transitionDuration: motionDuration(context),
       pageBuilder: (_, _, _) => dialog,
       transitionBuilder: (_, animation, _, child) => FadeTransition(
@@ -29,6 +31,13 @@ enum ImportResult { imported, manual }
 /// 返回 [ImportResult.manual] 表示用户想手动填写.
 Future<ImportResult?> showImportDialog(BuildContext context, AppState state) =>
     _showCentered(context, _ImportDialog(state));
+
+/// [rule] 为 null 时是新增.
+Future<void> showRuleDialog(
+  BuildContext context,
+  AppState state, [
+  SiteRule? rule,
+]) => _showCentered(context, _RuleDialog(state, rule));
 
 Future<bool> confirmDelete(BuildContext context, String name) async {
   final confirmed = await _showCentered<bool>(
@@ -120,35 +129,213 @@ class _ImportDialogState extends State<_ImportDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('添加节点'),
-    content: SizedBox(
-      width: 400,
-      child: TextField(
-        controller: _controller,
-        autofocus: true,
-        minLines: 4,
-        maxLines: 8,
-        autocorrect: false,
-        enabled: !_downloading,
-        decoration: InputDecoration(
-          hintText: '分享链接、订阅地址或 JSON',
-          errorText: _error,
-          errorMaxLines: 3,
-        ),
+  Widget build(BuildContext context) => _FormDialog(
+    title: '添加订阅或节点',
+    input: TextField(
+      controller: _controller,
+      autofocus: true,
+      minLines: 2,
+      maxLines: 6,
+      autocorrect: false,
+      enabled: !_downloading,
+      decoration: _inputDecoration(
+        context,
+        hint: '粘贴订阅地址、分享链接或 JSON',
+        failed: _error != null,
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: _downloading
-            ? null
-            : () => Navigator.pop(context, ImportResult.manual),
-        child: const Text('手动填写'),
+    error: _error,
+    action: _downloading ? '正在下载' : '导入',
+    onAction: _downloading ? null : _import,
+    secondary: TextButton(
+      onPressed: _downloading
+          ? null
+          : () => Navigator.pop(context, ImportResult.manual),
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+        textStyle: _secondaryText,
       ),
-      FilledButton(
-        onPressed: _downloading ? null : _import,
-        child: Text(_downloading ? '正在下载' : '导入'),
-      ),
-    ],
+      child: const Text('手动填写'),
+    ),
   );
+}
+
+class _RuleDialog extends StatefulWidget {
+  const _RuleDialog(this.state, this.rule);
+
+  final AppState state;
+  final SiteRule? rule;
+
+  @override
+  State<_RuleDialog> createState() => _RuleDialogState();
+}
+
+class _RuleDialogState extends State<_RuleDialog> {
+  late final _controller = TextEditingController(text: widget.rule?.site);
+  late bool _direct = widget.rule?.direct ?? false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final String site;
+    try {
+      site = parseSite(_controller.text);
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+      return;
+    }
+    _close(
+      widget.state.saveSiteRule(
+        SiteRule(site: site, direct: _direct),
+        old: widget.rule,
+      ),
+    );
+  }
+
+  void _close(Future<void> done) {
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    showVpnError(messenger, done);
+  }
+
+  @override
+  Widget build(BuildContext context) => _FormDialog(
+    title: widget.rule == null ? '添加规则' : '编辑规则',
+    input: TextField(
+      controller: _controller,
+      autofocus: widget.rule == null,
+      autocorrect: false,
+      keyboardType: TextInputType.url,
+      onSubmitted: (_) => _save(),
+      decoration: _inputDecoration(
+        context,
+        hint: '网址或 IP',
+        failed: _error != null,
+      ),
+    ),
+    error: _error,
+    options: SlidingSelector(
+      options: const {false: '代理', true: '直连'},
+      value: _direct,
+      onChanged: (direct) => setState(() => _direct = direct),
+    ),
+    action: '保存',
+    onAction: _save,
+    secondary: switch (widget.rule) {
+      null => null,
+      final rule => TextButton(
+        onPressed: () => _close(widget.state.removeSiteRule(rule)),
+        style: TextButton.styleFrom(
+          foregroundColor: Theme.of(context).colorScheme.error,
+          textStyle: _secondaryText,
+        ),
+        child: const Text('删除'),
+      ),
+    },
+  );
+}
+
+const _secondaryText = TextStyle(fontSize: 15, fontWeight: FontWeight.w500);
+
+/// 平时没有边框, 聚焦时加一圈细的, 填错时变红.
+InputDecoration _inputDecoration(
+  BuildContext context, {
+  required String hint,
+  required bool failed,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  OutlineInputBorder border(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(controlRadius),
+    borderSide: BorderSide(color: failed ? colors.error : color),
+  );
+  return InputDecoration(
+    hintText: hint,
+    contentPadding: const EdgeInsets.all(16),
+    enabledBorder: border(Colors.transparent),
+    disabledBorder: border(Colors.transparent),
+    focusedBorder: border(colors.outline),
+  );
+}
+
+/// 从上到下一列: 标题, 输入框, 出错原因, 选项, 通栏主按钮, 次要操作.
+class _FormDialog extends StatelessWidget {
+  const _FormDialog({
+    required this.title,
+    required this.input,
+    required this.error,
+    required this.action,
+    required this.onAction,
+    this.options,
+    this.secondary,
+  });
+
+  static const _maxWidth = 400.0;
+
+  final String title;
+  final Widget input;
+  final String? error;
+  final Widget? options;
+  final String action;
+  final VoidCallback? onAction;
+  final Widget? secondary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _maxWidth),
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 24, 20, secondary == null ? 20 : 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(title, style: theme.dialogTheme.titleTextStyle),
+              ),
+              const SizedBox(height: 16),
+              input,
+              if (error case final error?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ),
+              if (options case final options?) ...[
+                const SizedBox(height: 12),
+                options,
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(wideButtonHeight),
+                ),
+                child: Text(action),
+              ),
+              if (secondary case final secondary?) ...[
+                const SizedBox(height: 4),
+                secondary,
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

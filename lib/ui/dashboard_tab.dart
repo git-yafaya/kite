@@ -1,4 +1,4 @@
-// 看板标签: 连接, 当前节点与延迟, 模式, 网速.
+// 首页标签: 连接, 当前节点与延迟, 模式, 网速.
 import 'package:material_ui/material_ui.dart';
 
 import '../config/singbox_config.dart';
@@ -35,7 +35,7 @@ class DashboardTab extends StatelessWidget {
         16 + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
-        const PageHeader('看板'),
+        const PageHeader('Kite'),
         ConnectCard(
           status: state.status,
           onPressed: () => showVpnError(

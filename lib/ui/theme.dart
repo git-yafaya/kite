@@ -5,7 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 const cardRadius = 24.0;
-const _controlRadius = 16.0;
+const controlRadius = 16.0;
+
+/// 通栏主按钮的高度.
+const wideButtonHeight = 52.0;
 const _danger = Color(0xFFB5483A);
 
 // 配色取自阴天的天空和褪色的天青瓷.
@@ -61,7 +64,7 @@ ThemeData _buildTheme({
   final danger = mixOklab(_danger, ink, light ? 0.1 : 0.55);
 
   OutlineInputBorder inputBorder(Color color) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(_controlRadius),
+    borderRadius: BorderRadius.circular(controlRadius),
     borderSide: BorderSide(color: color),
   );
   const buttonShape = StadiumBorder();
@@ -126,7 +129,11 @@ ThemeData _buildTheme({
       ),
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: card,
+      // 深色主题里再提亮一层, 才和压暗的背景分得开.
+      backgroundColor: light ? card : mixOklab(card, ink, 0.06),
+      barrierColor: light
+          ? Colors.black38
+          : Colors.black.withValues(alpha: 0.6),
       elevation: 0,
       shape: RoundedSuperellipseBorder(
         borderRadius: BorderRadius.circular(cardRadius),
@@ -172,7 +179,7 @@ ThemeData _buildTheme({
       backgroundColor: ink,
       contentTextStyle: TextStyle(color: paper, fontSize: 15),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_controlRadius),
+        borderRadius: BorderRadius.circular(controlRadius),
       ),
     ),
   );

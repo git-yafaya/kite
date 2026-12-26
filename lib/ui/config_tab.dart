@@ -1,4 +1,4 @@
-// 配置标签: 自动选择单独一行, 其余两列卡片, 点卡片切换节点; 手动添加的可编辑, 订阅的按来源分组.
+// 配置标签: 每个来源一张卡, 一行一个节点, 点一下切换; 手动添加的可编辑.
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
@@ -9,7 +9,7 @@ import 'dialogs.dart';
 import 'labels.dart';
 import 'messages.dart';
 import 'page_header.dart';
-import 'soft_card.dart';
+import 'row_card.dart';
 
 class ConfigTab extends StatelessWidget {
   const ConfigTab({
@@ -25,7 +25,11 @@ class ConfigTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nodes = state.nodes;
+    List<RowItem> rowsOf(String? subscriptionId) => [
+      for (final node in state.nodes)
+        if (node.subscriptionId == subscriptionId) _nodeRow(context, node),
+    ];
+    final own = rowsOf(null);
     final connected = state.status == VpnStatus.started;
     return CustomScrollView(
       slivers: [
@@ -48,7 +52,7 @@ class ConfigTab extends StatelessWidget {
                   onPressed: connected ? state.testDelays : null,
                 ),
                 IconButton(
-                  tooltip: '添加节点',
+                  tooltip: '添加订阅或节点',
                   onPressed: onAdd,
                   icon: const Icon(Icons.add_rounded),
                 ),
@@ -56,14 +60,11 @@ class ConfigTab extends StatelessWidget {
             ),
           ),
         ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          sliver: SliverToBoxAdapter(child: _AutoCard(state: state)),
-        ),
-        _grid(context, [
-          for (final node in nodes)
-            if (node.subscriptionId == null) _nodeCard(node),
-        ]),
+        SliverRowCard(rows: [_autoRow(context)]),
+        if (own.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          SliverRowCard(rows: own),
+        ],
         for (final subscription in state.subscriptions) ...[
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
@@ -74,10 +75,7 @@ class ConfigTab extends StatelessWidget {
               ),
             ),
           ),
-          _grid(context, [
-            for (final node in nodes)
-              if (node.subscriptionId == subscription.id) _nodeCard(node),
-          ]),
+          SliverRowCard(rows: rowsOf(subscription.id)),
         ],
         SliverPadding(
           padding: EdgeInsets.only(
@@ -88,36 +86,55 @@ class ConfigTab extends StatelessWidget {
     );
   }
 
-  Widget _grid(BuildContext context, List<Widget> cards) => SliverPadding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    sliver: SliverGrid.list(
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        // 字体放大到一定程度后改成一列, 协议和延迟才放得下.
-        maxCrossAxisExtent: MediaQuery.textScalerOf(context).scale(240),
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        // 两行名称加一行说明 (测过出口再加一行) 的高度, 随系统字体一起放大.
-        mainAxisExtent:
-            32 +
-            MediaQuery.textScalerOf(context)
-                .scale(state.testingExits || state.exits.isNotEmpty ? 80 : 62),
-      ),
-      children: cards,
-    ),
-  );
+  RowItem _autoRow(BuildContext context) {
+    final pick = state.autoPick;
+    return RowItem(
+      title: '自动',
+      detail: TextSpan(text: pick?.name ?? '选最快的节点'),
+      result: delayLabel(state, pick?.id),
+      resultColor: _delayColor(context, pick?.id),
+      selected: state.selected == autoTag,
+      onTap: () => state.select(autoTag),
+    );
+  }
 
-  Widget _nodeCard(Node node) => _NodeCard(
-    name: node.name,
-    detail: protocolName(node),
-    delay: delayLabel(state, node.id),
-    timedOut: delayTimedOut(state, node.id),
-    exit: exitLabel(state, node.id),
-    exitFailed: state.exits[node.id] == null,
-    selected: state.selected == node.id,
-    onTap: () => state.select(node.id),
-    // 订阅节点刷新时会被覆盖, 改了也留不住.
-    onEdit: node.subscriptionId == null ? () => onEdit(node) : null,
-  );
+  RowItem _nodeRow(BuildContext context, Node node) {
+    final colors = Theme.of(context).colorScheme;
+    final exit = exitLabel(state, node.id);
+    return RowItem(
+      title: node.name,
+      detail: TextSpan(
+        text: protocolName(node),
+        children: [
+          if (exit != null) ...[
+            const TextSpan(text: ' · '),
+            TextSpan(
+              text: exit,
+              style: state.exits[node.id] == null
+                  ? TextStyle(color: colors.error)
+                  : null,
+            ),
+          ],
+        ],
+      ),
+      result: delayLabel(state, node.id),
+      resultColor: _delayColor(context, node.id),
+      selected: state.selected == node.id,
+      onTap: () => state.select(node.id),
+      // 订阅节点刷新时会被覆盖, 改了也留不住.
+      action: node.subscriptionId == null
+          ? IconButton(
+              tooltip: '编辑 ${node.name}',
+              onPressed: () => onEdit(node),
+              color: colors.onSurfaceVariant,
+              icon: const Icon(Icons.edit_outlined, size: 18),
+            )
+          : null,
+    );
+  }
+
+  Color? _delayColor(BuildContext context, String? id) =>
+      delayTimedOut(state, id) ? Theme.of(context).colorScheme.error : null;
 }
 
 /// 测试进行中显示转圈, 不能重复点.
@@ -144,40 +161,6 @@ class _TestButton extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : Icon(icon),
-  );
-}
-
-class _AutoCard extends StatelessWidget {
-  const _AutoCard({required this.state});
-
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) => SoftCard(
-    selected: state.selected == autoTag,
-    onTap: () => state.select(autoTag),
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-    child: Row(
-      children: [
-        const Text(
-          '自动',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            state.autoPick?.name ?? '选最快的节点',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 13,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    ),
   );
 }
 
@@ -232,117 +215,6 @@ class _SubscriptionHeader extends StatelessWidget {
           icon: const Icon(Icons.delete_outline_rounded, size: 20),
         ),
       ],
-    );
-  }
-}
-
-class _NodeCard extends StatelessWidget {
-  const _NodeCard({
-    required this.name,
-    required this.detail,
-    required this.selected,
-    required this.onTap,
-    this.delay,
-    this.timedOut = false,
-    this.exit,
-    this.exitFailed = false,
-    this.onEdit,
-  });
-
-  final String name;
-  final String detail;
-  final String? delay;
-  final bool timedOut;
-  final String? exit;
-  final bool exitFailed;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback? onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SoftCard(
-      selected: selected,
-      onTap: onTap,
-      padding: EdgeInsets.zero,
-      child: Stack(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: onEdit == null ? 0 : 28),
-                    child: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        height: 1.35,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        detail,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    if (delay case final delay?)
-                      Text(
-                        delay,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: timedOut ? colors.error : colors.primary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-                if (exit case final exit?)
-                  Text(
-                    exit,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: exitFailed
-                          ? colors.error
-                          : colors.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (onEdit != null)
-            Positioned(
-              top: 0,
-              right: 0,
-              child: IconButton(
-                tooltip: '编辑 $name',
-                onPressed: onEdit,
-                color: colors.onSurfaceVariant,
-                icon: const Icon(Icons.edit_outlined, size: 17),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

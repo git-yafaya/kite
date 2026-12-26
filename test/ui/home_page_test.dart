@@ -34,7 +34,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('添加节点'));
+    await tester.tap(find.text('添加订阅或节点'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'trojan://x');
     await tester.tap(find.text('导入'));
@@ -66,12 +66,82 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('tokyo'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.space_dashboard_rounded));
+    await tester.tap(find.byIcon(Icons.home_rounded));
     await tester.pumpAndSettle();
     expect(find.text('tokyo'), findsOneWidget);
     await tester.tap(find.text('未连接'));
     await tester.pumpAndSettle();
     expect(find.text('连接失败：未授权'), findsOneWidget);
+  });
+
+  testWidgets('配置页空状态也能添加; 规则能加能改能删; 未连接时看流量去向有提示', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (call) async =>
+          call.method == 'versions' ? {'app': '1', 'core': '2'} : null,
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: darkTheme,
+        home: HomePage(state: state),
+      ),
+    );
+
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加订阅或节点'));
+    await tester.pumpAndSettle();
+    expect(find.text('手动填写'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.settings_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('规则'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加规则'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsNothing);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请填写网址或 IP，如 example.com'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'https://example.com/a');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(state.siteRules.single.direct, isFalse);
+
+    await tester.tap(find.text('example.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(Dialog), matching: find.text('直连')),
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(state.siteRules.single.direct, isTrue);
+
+    await tester.tap(find.text('example.com'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('example.com'), findsNothing);
+    expect(state.siteRules, isEmpty);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('流量去向'));
+    await tester.pumpAndSettle();
+    expect(find.text('连接后可查看流量去向'), findsOneWidget);
   });
 
   test('网速单位换算', () {

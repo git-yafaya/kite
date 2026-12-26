@@ -3,6 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
+List<BoxShadow> cardShadows(ColorScheme colors) => [
+  BoxShadow(
+    color: colors.shadow.withValues(alpha: 0.06),
+    blurRadius: 16,
+    offset: const Offset(0, 4),
+  ),
+];
+
 class SoftCard extends StatefulWidget {
   const SoftCard({
     super.key,
@@ -52,13 +60,7 @@ class _SoftCardState extends State<SoftCard> {
                   : colors.primary.withValues(alpha: 0),
             ),
           ),
-          shadows: [
-            BoxShadow(
-              color: colors.shadow.withValues(alpha: 0.06),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          shadows: cardShadows(colors),
         ),
         child: Material(
           type: MaterialType.transparency,

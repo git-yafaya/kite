@@ -1,4 +1,4 @@
-// 主框架: 看板, 配置, 设置三个标签, 左右滑动切换.
+// 主框架: 首页, 配置, 设置三个标签, 左右滑动切换.
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
@@ -17,7 +17,7 @@ class HomePage extends StatelessWidget {
 
   final AppState state;
 
-  Future<void> _addNode(BuildContext context) async {
+  Future<void> _add(BuildContext context) async {
     final result = await showImportDialog(context, state);
     if (result == ImportResult.manual && context.mounted) _openNode(context);
   }
@@ -38,7 +38,7 @@ class HomePage extends StatelessWidget {
         listenable: state,
         builder: (context, _) => _Tabs(
           state: state,
-          onAdd: () => _addNode(context),
+          onAdd: () => _add(context),
           onEdit: (node) => _openNode(context, node),
         ),
       ),
@@ -95,14 +95,22 @@ class _TabsState extends State<_Tabs> {
           onPageChanged: (index) => setState(() => _tab = index),
           children: [
             if (empty)
-              EmptyState(onAdd: widget.onAdd)
+              EmptyState(
+                title: 'Kite',
+                scene: EmptyScene.flying,
+                onAdd: widget.onAdd,
+              )
             else
               DashboardTab(
                 state: widget.state,
                 onOpenConfig: () => _showTab(_configTab),
               ),
             if (empty)
-              EmptyState(onAdd: widget.onAdd)
+              EmptyState(
+                title: '配置',
+                scene: EmptyScene.resting,
+                onAdd: widget.onAdd,
+              )
             else
               ConfigTab(
                 state: widget.state,
@@ -115,7 +123,7 @@ class _TabsState extends State<_Tabs> {
       ),
       bottomNavigationBar: NavBar(
         items: const [
-          (icon: Icons.space_dashboard_rounded, label: '看板'),
+          (icon: Icons.home_rounded, label: '首页'),
           (icon: Icons.dns_rounded, label: '配置'),
           (icon: Icons.settings_rounded, label: '设置'),
         ],

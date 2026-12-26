@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/config/node_parser.dart';
 import 'package:kite/config/singbox_config.dart';
+import 'package:kite/config/site_rule.dart';
 
 void main() {
   test('节点 id 用作 tag, 并进入 selector 和 urltest', () {
@@ -95,5 +96,56 @@ void main() {
     ]);
     expect(tun(AppScope.include, {})['include_package'], ['com.yafaya.kite']);
     expect(tun(AppScope.exclude, {'a'})['exclude_package'], ['a']);
+  });
+
+  test('自己指定的规则: 只在规则模式生效, 优先于默认规则, 更具体的在前', () {
+    final config = buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      siteRules: const [
+        SiteRule(site: 'example.com', direct: true),
+        SiteRule(site: 'www.example.com', direct: false),
+        SiteRule(site: '192.168.1.2', direct: false),
+        SiteRule(site: '2001:db8::1', direct: true),
+      ],
+    );
+    final routes = config['route']['rules'] as List;
+    final custom = routes.where((r) => r['clash_mode'] == 'Rule').toList();
+    expect(custom, [
+      {
+        'clash_mode': 'Rule',
+        'domain_suffix': 'www.example.com',
+        'outbound': proxyTag,
+      },
+      {
+        'clash_mode': 'Rule',
+        'domain_suffix': 'example.com',
+        'outbound': directTag,
+      },
+      {'clash_mode': 'Rule', 'ip_cidr': '192.168.1.2/32', 'outbound': proxyTag},
+      {
+        'clash_mode': 'Rule',
+        'ip_cidr': '2001:db8::1/128',
+        'outbound': directTag,
+      },
+    ]);
+    expect(
+      routes.indexOf(custom.last),
+      lessThan(routes.indexWhere((r) => r['ip_is_private'] == true)),
+    );
+
+    final dns = config['dns']['rules'] as List;
+    expect(
+      [
+        for (final rule in dns)
+          if (rule['domain_suffix'] != null)
+            (rule['domain_suffix'], rule['server']),
+      ],
+      [('www.example.com', 'dns-remote'), ('example.com', 'dns-local')],
+    );
+    expect(dns.last['rule_set'], isNotNull);
   });
 }

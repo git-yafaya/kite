@@ -1,4 +1,4 @@
-// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 实时流量, 日志.
+// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 实时流量, 活动连接, 日志.
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +9,16 @@ enum LogLevel { info, warn, error }
 
 typedef LogEntry = ({LogLevel level, String message});
 
+/// [site] 是域名, 内核没认出域名时是 IP. [outbound] 是实际出去的出站 tag.
+typedef Connection = ({
+  String id,
+  String inbound,
+  String site,
+  String outbound,
+  String rule,
+  int bytes,
+});
+
 class ClashApi {
   ClashApi({required this.address, required this.secret});
 
@@ -17,6 +27,8 @@ class ClashApi {
   final String secret;
 
   static const _delayTimeout = Duration(seconds: 5);
+  // shortcut: 内核只列还连着的连接, 比这更短的会漏掉; 要一条不漏得改用 libbox 的连接事件.
+  static const _connectionsInterval = Duration(milliseconds: 200);
 
   final _client = HttpClient();
 
@@ -52,6 +64,37 @@ class ClashApi {
   Stream<Traffic> traffic() =>
       _jsonLines('/traffic')
           .map((json) => (up: json['up'] as int, down: json['down'] as int));
+
+  /// 每秒五份当前活动连接, 已经结束的不在内. 断开 VPN 时正常结束.
+  Stream<List<Connection>> connections() async* {
+    try {
+      while (true) {
+        final json = await _requestJson('/connections');
+        yield [
+          for (final item in json['connections'] as List)
+            _connection(item as Map<String, dynamic>),
+        ];
+        await Future<void>.delayed(_connectionsInterval);
+      }
+    } on IOException {
+      return;
+    }
+  }
+
+  static Connection _connection(Map<String, dynamic> json) {
+    final metadata = json['metadata'] as Map<String, dynamic>;
+    final host = metadata['host'] as String;
+    return (
+      id: json['id'] as String,
+      // 形如 tun/tun-in, 只留 tag.
+      inbound: (metadata['type'] as String).split('/').last,
+      site: host.isEmpty ? metadata['destinationIP'] as String : host,
+      // 从节点往外层分组排, 第一个是实际出站.
+      outbound: (json['chains'] as List).first as String,
+      rule: json['rule'] as String,
+      bytes: (json['upload'] as int) + (json['download'] as int),
+    );
+  }
 
   /// 订阅之后产生的日志, 不含更早的. 内核的 fatal 和 panic 也归入 error.
   Stream<LogEntry> logs() => _jsonLines('/logs?level=info').map(

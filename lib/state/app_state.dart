@@ -9,18 +9,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/node.dart';
 import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
+import '../config/site_rule.dart';
 import '../config/subscription.dart';
 import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
 import '../core/subscription_client.dart';
 import '../core/vpn_channel.dart';
+import 'flow_log.dart';
 
 export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
 export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/vpn_channel.dart' show VpnStatus;
+export 'flow_log.dart' show DirectReason, SiteFlow;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
@@ -35,6 +38,7 @@ const _selectedKey = 'selected';
 const _modeKey = 'mode';
 const _appScopeKey = 'app_scope';
 const _scopedAppsKey = 'scoped_apps';
+const _siteRulesKey = 'site_rules';
 const _appearanceKey = 'appearance';
 const _secretKey = 'clash_secret';
 
@@ -58,6 +62,11 @@ class AppState extends ChangeNotifier {
         _prefs.getString(_appScopeKey) ?? AppScope.all.name,
       ),
       _scopedApps = {...?_prefs.getStringList(_scopedAppsKey)},
+      _siteRules = [
+        for (final json
+            in jsonDecode(_prefs.getString(_siteRulesKey) ?? '[]') as List)
+          SiteRule.fromJson(json as Map<String, dynamic>),
+      ],
       _appearance = ValueNotifier(
         Appearance.values.byName(
           _prefs.getString(_appearanceKey) ?? Appearance.system.name,
@@ -93,6 +102,7 @@ class AppState extends ChangeNotifier {
   final _installedApps = InstalledApps();
   AppScope _appScope;
   Set<String> _scopedApps;
+  List<SiteRule> _siteRules;
   final ValueNotifier<Appearance> _appearance;
   VpnStatus _status = VpnStatus.stopped;
 
@@ -120,6 +130,9 @@ class AppState extends ChangeNotifier {
 
   /// [appScope] 针对的应用包名.
   Set<String> get scopedApps => _scopedApps;
+
+  /// 自己指定的规则, 新加的在前.
+  List<SiteRule> get siteRules => _siteRules;
 
   /// 单独通知, 免得每秒的网速更新连带重建整个 App.
   ValueListenable<Appearance> get appearance => _appearance;
@@ -153,6 +166,7 @@ class AppState extends ChangeNotifier {
       clashSecret: _api.secret,
       appScope: _appScope,
       scopedApps: _scopedApps,
+      siteRules: _siteRules,
     ),
   );
 
@@ -164,6 +178,23 @@ class AppState extends ChangeNotifier {
 
   /// 实时日志, 只有连接后才能读.
   Stream<LogEntry> logs() => _api.logs();
+
+  /// 从订阅时起的流量去向, 每秒更新, 只有连接后才能读.
+  Stream<List<SiteFlow>> flows() {
+    final log = FlowLog();
+    var reads = 0;
+    // 读得勤才不漏短连接, 界面每秒更新一次就够.
+    return _api
+        .connections()
+        .map((connections) {
+          log.update([
+            for (final connection in connections)
+              if (connection.inbound != exitProxyTag) connection,
+          ]);
+          return log.flows;
+        })
+        .where((_) => reads++ % 5 == 0);
+  }
 
   Future<void> setMode(RouteMode mode) async {
     _mode = mode;
@@ -191,6 +222,32 @@ class AppState extends ChangeNotifier {
     await _prefs.setStringList(_scopedAppsKey, [...apps]);
     await _saveTileConfig();
     if (reload) await connect();
+  }
+
+  /// [old] 是正在编辑的那条, 新规则留在它的位置. 同一网址只留一条.
+  Future<void> saveSiteRule(SiteRule rule, {SiteRule? old}) {
+    final same = _siteRules.where((other) => other.site == rule.site);
+    final replaced = old ?? same.firstOrNull;
+    return _updateSiteRules([
+      if (replaced == null) rule,
+      for (final other in _siteRules)
+        if (other == replaced) rule else if (other.site != rule.site) other,
+    ]);
+  }
+
+  Future<void> removeSiteRule(SiteRule rule) => _updateSiteRules([
+    for (final other in _siteRules)
+      if (other != rule) other,
+  ]);
+
+  Future<void> _updateSiteRules(List<SiteRule> rules) async {
+    // 没有实际变化就不重载内核, 免得断一下.
+    if (jsonEncode(rules) == jsonEncode(_siteRules)) return;
+    _siteRules = rules;
+    notifyListeners();
+    await _prefs.setString(_siteRulesKey, jsonEncode(rules));
+    await _saveTileConfig();
+    if (_status == VpnStatus.started) await connect();
   }
 
   Future<void> setAppearance(Appearance appearance) {

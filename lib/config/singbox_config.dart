@@ -1,5 +1,6 @@
 // 按固定模板生成 sing-box 1.14 配置.
 import 'node.dart';
+import 'site_rule.dart';
 
 const proxyTag = 'proxy';
 const autoTag = 'auto';
@@ -24,8 +25,9 @@ enum AppScope { all, include, exclude }
 /// Kite 自己始终在 "仅选中" 名单里: 名单为空时内核会当成不限制, 变成全部走代理.
 const _ownPackage = 'com.yafaya.kite';
 
-const _exitProxyTag = 'exit-in';
-const _directTag = 'direct';
+/// 只用来查出口 IP 的入站.
+const exitProxyTag = 'exit-in';
+const directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
 const _ruleSetClient = 'rule-set';
@@ -42,11 +44,15 @@ Map<String, dynamic> buildConfig({
   required String clashSecret,
   AppScope appScope = AppScope.all,
   Set<String> scopedApps = const {},
+  List<SiteRule> siteRules = const [],
 }) {
   final nodeTags = [for (final node in nodes) node.id];
   final ruleMode = RouteMode.rule.clashName;
   final globalMode = RouteMode.global.clashName;
   final directMode = RouteMode.direct.clashName;
+  // 长的更具体, 排在前面: 指定了 example.com 之后还能单独指定 www.example.com.
+  final sites = [...siteRules]
+    ..sort((a, b) => b.site.length.compareTo(a.site.length));
 
   return {
     'dns': {
@@ -62,6 +68,14 @@ Map<String, dynamic> buildConfig({
       'rules': [
         {'clash_mode': directMode, 'server': _localDns},
         {'clash_mode': globalMode, 'server': _remoteDns},
+        // 直连的用国内 DNS, 走代理的用国外 DNS, 解析结果才和去向对得上.
+        for (final rule in sites)
+          if (!isIp(rule.site))
+            {
+              'clash_mode': ruleMode,
+              'domain_suffix': rule.site,
+              'server': rule.direct ? _localDns : _remoteDns,
+            },
         // 内核只认规则里出现过的模式, 少了 Rule 就切不回规则模式.
         {'clash_mode': ruleMode, 'rule_set': _geositeCn, 'server': _localDns},
       ],
@@ -82,7 +96,7 @@ Map<String, dynamic> buildConfig({
       },
       {
         'type': 'mixed',
-        'tag': _exitProxyTag,
+        'tag': exitProxyTag,
         'listen': '127.0.0.1',
         'listen_port': exitProxyPort,
         'users': [
@@ -102,12 +116,12 @@ Map<String, dynamic> buildConfig({
       },
       {'type': 'urltest', 'tag': autoTag, 'outbounds': nodeTags},
       for (final node in nodes) {...node.outbound, 'tag': node.id},
-      {'type': 'direct', 'tag': _directTag},
+      {'type': 'direct', 'tag': directTag},
     ],
     'route': {
       'rules': [
         for (final tag in nodeTags)
-          {'inbound': _exitProxyTag, 'auth_user': tag, 'outbound': tag},
+          {'inbound': exitProxyTag, 'auth_user': tag, 'outbound': tag},
         {'action': 'sniff'},
         {
           'type': 'logical',
@@ -118,12 +132,21 @@ Map<String, dynamic> buildConfig({
           ],
           'action': 'hijack-dns',
         },
-        {'ip_is_private': true, 'outbound': _directTag},
-        {'clash_mode': directMode, 'outbound': _directTag},
+        for (final rule in sites)
+          {
+            'clash_mode': ruleMode,
+            if (isIp(rule.site))
+              'ip_cidr': '${rule.site}/${isIpv6(rule.site) ? 128 : 32}'
+            else
+              'domain_suffix': rule.site,
+            'outbound': rule.direct ? directTag : proxyTag,
+          },
+        {'ip_is_private': true, 'outbound': directTag},
+        {'clash_mode': directMode, 'outbound': directTag},
         {'clash_mode': globalMode, 'outbound': proxyTag},
         {
           'rule_set': [_geositeCn, _geoipCn],
-          'outbound': _directTag,
+          'outbound': directTag,
         },
       ],
       'rule_set': [
