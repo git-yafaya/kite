@@ -8,7 +8,7 @@
 
 [![版本](https://img.shields.io/github/v/release/git-yafaya/kite?label=版本)](https://github.com/git-yafaya/kite/releases/latest) [![许可证](https://img.shields.io/badge/许可证-GPL--3.0-2A6B7C)](LICENSE) ![运行平台](https://img.shields.io/badge/Android-12%2B%20arm64-2A6B7C)
 
-<img src="docs/home.png" width="240" alt="首页"> <img src="docs/config.png" width="240" alt="配置页"> <img src="docs/settings.png" width="240" alt="设置页">
+<img src="docs/home.png" width="31%" alt="首页"> <img src="docs/config.png" width="31%" alt="配置页"> <img src="docs/settings.png" width="31%" alt="设置页">
 
 </div>
 

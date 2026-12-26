@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/git-yafaya/kite?label=release)](https://github.com/git-yafaya/kite/releases/latest) [![License](https://img.shields.io/badge/license-GPL--3.0-2A6B7C)](LICENSE) ![Platform](https://img.shields.io/badge/Android-12%2B%20arm64-2A6B7C)
 
-<img src="docs/home.png" width="240" alt="Home"> <img src="docs/config.png" width="240" alt="Nodes"> <img src="docs/settings.png" width="240" alt="Settings">
+<img src="docs/home.png" width="31%" alt="Home"> <img src="docs/config.png" width="31%" alt="Nodes"> <img src="docs/settings.png" width="31%" alt="Settings">
 
 </div>
 
