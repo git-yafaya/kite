@@ -44,4 +44,17 @@ class FlowBatchTest {
         batch.close("before-listen", 300)
         assertFalse(batch.hasChanges)
     }
+
+    @Test fun firstSampleAfterScreenOffIncludesOngoingAndCompletedConnections() {
+        val batch = FlowBatch()
+        batch.open("download", "demo.example:443", "n1", "", 200)
+        assertEquals(200L, batch.drain().single()["bytes"])
+        repeat(25) { batch.update("download", 16_384) }
+        batch.open("short", "demo.example:80", "n1", "", 50)
+        batch.close("short", 238)
+        assertEquals(25L * 16_384 + 238, batch.drain().single()["bytes"])
+        assertFalse(batch.hasChanges)
+        batch.close("download", 200L + 25L * 16_384 + 20)
+        assertEquals(20L, batch.drain().single()["bytes"])
+    }
 }

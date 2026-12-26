@@ -7,18 +7,20 @@ import io.flutter.plugin.common.EventChannel
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 
 /** 单独订阅可拿到打开页面时的活跃连接，后台的流量统计无需保留域名。 */
 internal class FlowChannel : EventChannel.StreamHandler {
     private var session: FlowSession? = null
+    // 只复用亮屏采样的时机，流量去向仍独立统计直连和代理连接。
+    private val onSample: (TrafficSample) -> Unit = { session?.onSample() }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         session = FlowSession(events).also { it.start() }
+        VpnState.addTrafficListener(onSample)
     }
 
     override fun onCancel(arguments: Any?) {
+        VpnState.removeTrafficListener(onSample)
         session?.close()
         session = null
     }
@@ -31,7 +33,6 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
     })
     private val main = Handler(Looper.getMainLooper())
     private val batch = FlowBatch()
-    private var flush: ScheduledFuture<*>? = null
     @Volatile private var closed = false
 
     fun start() = kernelThread.execute {
@@ -48,10 +49,15 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
     fun close() {
         closed = true
         callbacks.detach()
-        kernelThread.execute {
-            flush?.cancel(false)
-            client.disconnect()
-        }
+        kernelThread.execute { client.disconnect() }
+    }
+
+    fun onSample() = kernelThread.execute(::publish)
+
+    private fun publish() {
+        if (closed || !batch.hasChanges) return
+        val changes = batch.drain()
+        main.post { if (!closed) sink.success(changes) }
     }
 
     override fun writeConnectionEvents(events: ConnectionEvents) = kernelThread.execute {
@@ -75,13 +81,7 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
                 )
             }
         }
-        if (batch.hasChanges && flush == null) {
-            // 第一批立即显示，之后每秒最多交付一次，没有变化时不唤醒。
-            flush = kernelThread.schedule({
-                flush = null
-                val changes = batch.drain()
-                main.post { if (!closed) sink.success(changes) }
-            }, if (events.reset) 0L else 1L, TimeUnit.SECONDS)
-        }
+        // 打开页面时的快照立即可见。熄屏期间只合并后续增量，亮屏首帧再送出。
+        if (events.reset) publish()
     }
 }
