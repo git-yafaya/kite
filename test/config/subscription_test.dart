@@ -1,0 +1,57 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/config/node.dart';
+import 'package:kite/config/subscription.dart';
+
+String _encode(String text) => base64.encode(utf8.encode(text));
+
+Node _node(String name, {String? id}) =>
+    Node(id: id ?? 'new-$name', name: name, outbound: {'type': 'vless'});
+
+void main() {
+  test('跳过不支持的链接并计数', () {
+    final result = parseSubscription(
+      _encode('hy2://a@x.com#1\r\ntrojan://b@y.com\n\nhy2://c@z.com#东京\n'),
+    );
+    expect(result.nodes.map((node) => node.name), ['1', '东京']);
+    expect(result.skipped, 1);
+  });
+
+  test('接受折行和省略补位的 base64', () {
+    final encoded = _encode('hy2://a@x.com#12').replaceAll('=', '');
+    final folded = '${encoded.substring(0, 8)}\n${encoded.substring(8)}\n';
+    expect(parseSubscription(folded).nodes.single.name, '12');
+  });
+
+  for (final (reason, body) in [
+    ('空内容', ''),
+    ('网页', '<html>login</html>'),
+    ('没有可用节点', _encode('trojan://b@y.com')),
+  ]) {
+    test('拒绝$reason', () {
+      expect(() => parseSubscription(body), throwsFormatException);
+    });
+  }
+
+  test('刷新后按名称沿用旧 id, 重名的按顺序对应', () {
+    final nodes = adoptNodes(
+      subscriptionId: 's',
+      old: [
+        _node('a', id: '1'),
+        _node('b', id: '2'),
+        _node('a', id: '3'),
+      ],
+      fresh: [_node('c'), _node('a'), _node('a'), _node('b')],
+    );
+    expect(nodes.map((node) => node.id), ['new-c', '1', '3', '2']);
+    expect(nodes.every((node) => node.subscriptionId == 's'), isTrue);
+  });
+
+  test('只有 http(s) 地址算订阅', () {
+    expect(parseSubscriptionUrl(' https://example.com/s/x \n')?.path, '/s/x');
+    for (final text in ['hy2://a@x.com', '{"a":1}', 'https://', 'abc']) {
+      expect(parseSubscriptionUrl(text), isNull, reason: text);
+    }
+  });
+}

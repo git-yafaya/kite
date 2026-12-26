@@ -34,10 +34,10 @@ void main() {
 
     await tester.tap(find.text('添加节点'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'vless://x');
+    await tester.enterText(find.byType(TextField), 'trojan://x');
     await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
-    expect(find.text('不是有效的 hysteria2:// 链接'), findsOneWidget);
+    expect(find.text('不支持 trojan:// 链接'), findsOneWidget);
 
     await tester.enterText(
       find.byType(TextField),

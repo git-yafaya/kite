@@ -16,6 +16,7 @@ String selectedName(AppState state) {
 
 String protocolName(Node node) => switch (node.outbound['type']) {
   'hysteria2' => 'Hysteria2',
+  'vless' => 'VLESS',
   final type => '$type',
 };
 

@@ -9,10 +9,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/node.dart';
 import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
+import '../config/subscription.dart';
 import '../core/clash_api.dart';
+import '../core/subscription_client.dart';
 import '../core/vpn_channel.dart';
 
 export '../core/clash_api.dart' show Traffic;
+export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/vpn_channel.dart' show VpnStatus;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
@@ -20,6 +23,7 @@ const trafficHistoryLength = 60;
 
 const _clashAddress = '127.0.0.1:9797';
 const _nodesKey = 'nodes';
+const _subscriptionsKey = 'subscriptions';
 const _selectedKey = 'selected';
 const _modeKey = 'mode';
 const _secretKey = 'clash_secret';
@@ -30,6 +34,11 @@ class AppState extends ChangeNotifier {
         for (final json
             in jsonDecode(_prefs.getString(_nodesKey) ?? '[]') as List)
           Node.fromJson(json as Map<String, dynamic>),
+      ],
+      _subscriptions = [
+        for (final json
+            in jsonDecode(_prefs.getString(_subscriptionsKey) ?? '[]') as List)
+          Subscription.fromJson(json as Map<String, dynamic>),
       ],
       _selected = _prefs.getString(_selectedKey) ?? autoTag,
       _mode = RouteMode.values.byName(
@@ -58,6 +67,8 @@ class AppState extends ChangeNotifier {
   StreamSubscription<Traffic>? _trafficSubscription;
 
   List<Node> _nodes;
+  List<Subscription> _subscriptions;
+  final _refreshing = <String>{};
   String _selected;
   RouteMode _mode;
   VpnStatus _status = VpnStatus.stopped;
@@ -70,6 +81,10 @@ class AppState extends ChangeNotifier {
   final _delays = <String, int?>{};
 
   List<Node> get nodes => _nodes;
+  List<Subscription> get subscriptions => _subscriptions;
+
+  /// 正在刷新的订阅 id.
+  Set<String> get refreshing => _refreshing;
 
   /// 选中的节点 id, 或 [autoTag].
   String get selected => _selected;
@@ -126,14 +141,48 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  Future<void> removeNode(String id) async {
-    if (_selected == id) {
-      _selected = autoTag;
-      await _prefs.setString(_selectedKey, autoTag);
+  Future<void> removeNode(String id) => _updateNodes([
+    for (final node in _nodes)
+      if (node.id != id) node,
+  ]);
+
+  /// 返回跳过的链接数. 地址已添加过时等于刷新一次.
+  /// 下载失败抛 SubscriptionException, 内容有误抛 FormatException, 都不会改动现有节点.
+  Future<int> addSubscription(Uri url) async {
+    final existing = _subscriptions.where((s) => s.url == url).firstOrNull;
+    if (existing != null) return refreshSubscription(existing);
+
+    final (:nodes, :skipped) = parseSubscription(await fetchSubscription(url));
+    final subscription = Subscription.create(url);
+    await _saveSubscriptions([..._subscriptions, subscription]);
+    await _replaceNodes(subscription.id, nodes);
+    return skipped;
+  }
+
+  /// 返回跳过的链接数, 只替换这个订阅下的节点.
+  Future<int> refreshSubscription(Subscription subscription) async {
+    _refreshing.add(subscription.id);
+    notifyListeners();
+    try {
+      final (:nodes, :skipped) = parseSubscription(
+        await fetchSubscription(subscription.url),
+      );
+      await _replaceNodes(subscription.id, nodes);
+      return skipped;
+    } finally {
+      _refreshing.remove(subscription.id);
+      notifyListeners();
     }
+  }
+
+  Future<void> removeSubscription(String id) async {
+    await _saveSubscriptions([
+      for (final subscription in _subscriptions)
+        if (subscription.id != id) subscription,
+    ]);
     await _updateNodes([
       for (final node in _nodes)
-        if (node.id != id) node,
+        if (node.subscriptionId != id) node,
     ]);
   }
 
@@ -156,8 +205,33 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
+    _subscriptions = subscriptions;
+    return _prefs.setString(_subscriptionsKey, jsonEncode(subscriptions));
+  }
+
+  Future<void> _replaceNodes(String subscriptionId, List<Node> fresh) async {
+    final old = <Node>[];
+    final others = <Node>[];
+    for (final node in _nodes) {
+      (node.subscriptionId == subscriptionId ? old : others).add(node);
+    }
+    final adopted = adoptNodes(
+      subscriptionId: subscriptionId,
+      old: old,
+      fresh: fresh,
+    );
+    // 内容没变就不重载内核, 免得每次刷新都断一下.
+    if (jsonEncode(adopted) == jsonEncode(old)) return;
+    await _updateNodes([...others, ...adopted]);
+  }
+
   Future<void> _updateNodes(List<Node> nodes) async {
     _nodes = nodes;
+    if (_selected != autoTag && !nodes.any((node) => node.id == _selected)) {
+      _selected = autoTag;
+      await _prefs.setString(_selectedKey, autoTag);
+    }
     notifyListeners();
     await _prefs.setString(_nodesKey, jsonEncode(nodes));
     if (_status != VpnStatus.started) return;

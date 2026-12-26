@@ -1,10 +1,13 @@
-// 节点标签: 两列卡片, 点卡片切换节点, 点右上角编辑.
+// 节点标签: 两列卡片, 点卡片切换节点; 手动添加的可编辑, 订阅的按来源分组.
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
 import '../config/singbox_config.dart';
+import '../config/subscription.dart';
 import '../state/app_state.dart';
+import 'dialogs.dart';
 import 'labels.dart';
+import 'messages.dart';
 import 'page_header.dart';
 import 'soft_card.dart';
 
@@ -51,35 +54,53 @@ class NodesTab extends StatelessWidget {
             ),
           ),
         ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            0,
-            16,
-            16 + MediaQuery.paddingOf(context).bottom,
+        _grid(context, [
+          _NodeCard(
+            name: '自动',
+            detail: state.autoPick?.name ?? '选最快的节点',
+            selected: state.selected == autoTag,
+            onTap: () => state.select(autoTag),
           ),
-          sliver: SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 240,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              // 两行名称加一行说明的高度, 随系统字体一起放大.
-              mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(64),
+          for (final node in nodes)
+            if (node.subscriptionId == null) _nodeCard(node),
+        ]),
+        for (final subscription in state.subscriptions) ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
+            sliver: SliverToBoxAdapter(
+              child: _SubscriptionHeader(
+                state: state,
+                subscription: subscription,
+              ),
             ),
-            itemCount: nodes.length + 1,
-            itemBuilder: (context, index) => index == 0
-                ? _NodeCard(
-                    name: '自动',
-                    detail: state.autoPick?.name ?? '选最快的节点',
-                    selected: state.selected == autoTag,
-                    onTap: () => state.select(autoTag),
-                  )
-                : _nodeCard(nodes[index - 1]),
+          ),
+          _grid(context, [
+            for (final node in nodes)
+              if (node.subscriptionId == subscription.id) _nodeCard(node),
+          ]),
+        ],
+        SliverPadding(
+          padding: EdgeInsets.only(
+            bottom: 16 + MediaQuery.paddingOf(context).bottom,
           ),
         ),
       ],
     );
   }
+
+  Widget _grid(BuildContext context, List<Widget> cards) => SliverPadding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    sliver: SliverGrid.list(
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 240,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        // 两行名称加一行说明的高度, 随系统字体一起放大.
+        mainAxisExtent: 40 + MediaQuery.textScalerOf(context).scale(64),
+      ),
+      children: cards,
+    ),
+  );
 
   Widget _nodeCard(Node node) => _NodeCard(
     name: node.name,
@@ -89,8 +110,64 @@ class NodesTab extends StatelessWidget {
         state.delays.containsKey(node.id) && state.delays[node.id] == null,
     selected: state.selected == node.id,
     onTap: () => state.select(node.id),
-    onEdit: () => onEdit(node),
+    // 订阅节点刷新时会被覆盖, 改了也留不住.
+    onEdit: node.subscriptionId == null ? () => onEdit(node) : null,
   );
+}
+
+class _SubscriptionHeader extends StatelessWidget {
+  const _SubscriptionHeader({required this.state, required this.subscription});
+
+  final AppState state;
+  final Subscription subscription;
+
+  Future<void> _delete(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!await confirmDelete(context, subscription.name)) return;
+    await showVpnError(messenger, state.removeSubscription(subscription.id));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final refreshing = state.refreshing.contains(subscription.id);
+    return Row(
+      children: [
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            subscription.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: '刷新订阅',
+          onPressed: refreshing
+              ? null
+              : () => showSubscriptionResult(
+                  ScaffoldMessenger.of(context),
+                  state.refreshSubscription(subscription),
+                ),
+          icon: refreshing
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded, size: 20),
+        ),
+        IconButton(
+          tooltip: '删除订阅',
+          onPressed: refreshing ? null : () => _delete(context),
+          icon: const Icon(Icons.delete_outline_rounded, size: 20),
+        ),
+      ],
+    );
+  }
 }
 
 class _NodeCard extends StatelessWidget {

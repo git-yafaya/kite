@@ -4,7 +4,7 @@
 
 ## 背景
 
-- 只在安卓上用, 节点全部自建, 协议为 Hysteria2, 需要支持 gecko 混淆 (Hysteria 2.9.2 新增的实验性混淆, 会把 QUIC 握手包切碎).
+- 只在安卓上用, 节点全部自建并通过自建订阅下发, 协议为 Hysteria2 和 VLESS, 需要支持 gecko 混淆 (Hysteria 2.9.2 新增的实验性混淆, 会把 QUIC 握手包切碎).
 - 现成的 App 里, Husi 和 Hiddify 的内核支持 gecko, 但界面不满意, 所以自己做.
 - Bettbox: Flutter + mihomo 内核, GPL-3.0, 目录结构与 FlClash 一致 (`core/` `plugins/` `services/` `setup.dart`), 安卓端自带 VPN 插件.
 - sing-box 也是 GPL-3.0. 自用随意; 如果以后公开发布, 需要连同源码一起以 GPL-3.0 公开.
@@ -33,7 +33,9 @@
 
 ## 第一版范围
 
-1. **节点管理**: 手动添加和编辑 Hysteria2 节点 (含 gecko 混淆及其 `min_packet_size` / `max_packet_size`); 导入 `hysteria2://` 分享链接; 粘贴 sing-box 原始 JSON. 不做机场订阅和 Clash YAML 转换.
+1. **节点管理**: 手动添加和编辑 Hysteria2 节点 (含 gecko 混淆及其 `min_packet_size` / `max_packet_size`); 导入 `hysteria2://` 和 `vless://` 分享链接; 粘贴 sing-box 原始 JSON. 不做 Clash YAML 转换.
+   - vless 只支持自建节点实际使用的 TLS + WebSocket, 其他组合直接报错.
+   - 自建订阅: 内容为 base64 编码的链接列表, 添加时下载一次, 之后手动刷新. 不支持的链接跳过并提示条数.
 2. **配置生成**: 按模板生成 sing-box 配置.
    - 入站: tun.
    - 出站: 各节点 + selector + urltest + direct.

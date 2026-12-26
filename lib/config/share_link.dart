@@ -1,0 +1,146 @@
+// 分享链接 (hysteria2://, vless://) 解析成节点. 不支持的写法抛 FormatException, 不猜着生成.
+import 'hysteria2.dart';
+import 'node.dart';
+
+/// sing-box 没有对应能力的链接参数. 忽略它们会悄悄降低安全性或连不上, 所以直接拒绝.
+const _unsupportedHysteria2Params = {'pinSHA256', 'ech'};
+
+const _vlessParams = {
+  'encryption',
+  'security',
+  'type',
+  'flow',
+  'fp',
+  'sni',
+  'host',
+  'path',
+};
+
+/// 内核认识的 uTLS 指纹. 写错一个会让整份配置加载失败, 所以提前拒绝.
+const _fingerprints = {
+  'chrome',
+  'firefox',
+  'edge',
+  'safari',
+  '360',
+  'qq',
+  'ios',
+  'android',
+  'random',
+  'randomized',
+};
+
+// Uri.parse 不认 "443,5000-6000" 这种多端口写法, 所以自己拆.
+final _pattern = RegExp(
+  r'^([a-z][a-z0-9+.-]*)://(?:([^@/?#]*)@)?(\[[^\]]+\]|[^:/?#\[\]]+)(?::([\d,-]+))?/?(?:\?([^#]*))?(?:#(.*))?$',
+  caseSensitive: false,
+);
+
+typedef _Link = ({
+  String user,
+  String host,
+  String ports,
+  Map<String, String> params,
+  String name,
+});
+
+Node parseShareLink(String text) {
+  // 节点名常常直接写中文, 而 Uri 的解码只收 ASCII, 先统一编码.
+  final ascii = text.replaceAllMapped(
+    RegExp(r'[^\x00-\x7f]+'),
+    (match) => Uri.encodeComponent(match[0]!),
+  );
+  final match = _pattern.firstMatch(ascii);
+  if (match == null) throw const FormatException('链接格式有误');
+
+  final _Link link;
+  try {
+    final host = match[3]!.replaceAll(RegExp(r'[\[\]]'), '');
+    final name = Uri.decodeComponent(match[6] ?? '');
+    link = (
+      user: Uri.decodeComponent(match[2] ?? ''),
+      host: host,
+      ports: match[4] ?? '443',
+      params: Uri.splitQueryString(match[5] ?? ''),
+      name: name.isEmpty ? host : name,
+    );
+  } on ArgumentError {
+    throw const FormatException('链接里的百分号编码有误');
+  }
+
+  final scheme = match[1]!.toLowerCase();
+  return Node.create(
+    name: link.name,
+    outbound: switch (scheme) {
+      'hysteria2' || 'hy2' => _hysteria2(link),
+      'vless' => _vless(link),
+      _ => throw FormatException('不支持 $scheme:// 链接'),
+    },
+  );
+}
+
+Map<String, dynamic> _hysteria2(_Link link) {
+  final params = link.params;
+  for (final param in _unsupportedHysteria2Params) {
+    if (params.containsKey(param)) throw FormatException('不支持链接参数 $param');
+  }
+  return Hysteria2Fields(
+    server: link.host,
+    // mport 是端口跳跃范围. 内核有了 server_ports 就不再用单个端口.
+    ports: params['mport'] ?? link.ports,
+    password: link.user,
+    sni: params['sni'] ?? '',
+    insecure: params['insecure'] == '1',
+    obfs: parseObfs(params['obfs'] ?? ''),
+    obfsPassword: params['obfs-password'] ?? '',
+  ).applyTo(const {});
+}
+
+/// 只支持 TLS + WebSocket.
+Map<String, dynamic> _vless(_Link link) {
+  final params = link.params;
+  for (final param in params.keys) {
+    if (!_vlessParams.contains(param)) {
+      throw FormatException('不支持 vless 参数 $param');
+    }
+  }
+  void only(String param, String supported, String missing) {
+    final value = params[param] ?? missing;
+    if (value != supported) {
+      throw FormatException('不支持 vless 的 $param=$value');
+    }
+  }
+
+  only('security', 'tls', 'none');
+  only('type', 'ws', 'tcp');
+  only('encryption', 'none', 'none');
+  only('flow', '', '');
+
+  if (link.user.isEmpty) throw const FormatException('vless 链接缺少 UUID');
+  final port = parsePort(link.ports);
+  final path = params['path'] ?? '/';
+  // path 里的 ?ed= 表示早期数据, 要换另一种配置才能连上.
+  if (path.contains('?')) throw const FormatException('不支持 vless 的早期数据');
+  final fingerprint = params['fp'];
+  if (fingerprint != null && !_fingerprints.contains(fingerprint)) {
+    throw FormatException('不支持 vless 的 fp=$fingerprint');
+  }
+
+  return {
+    'type': 'vless',
+    'server': link.host,
+    'server_port': port,
+    'uuid': link.user,
+    'tls': {
+      'enabled': true,
+      'server_name': ?params['sni'],
+      if (fingerprint != null)
+        'utls': {'enabled': true, 'fingerprint': fingerprint},
+    },
+    'transport': {
+      'type': 'ws',
+      'path': path,
+      if (params['host'] case final host?) 'headers': {'Host': host},
+    },
+  };
+}

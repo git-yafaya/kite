@@ -1,10 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/config/node_parser.dart';
+import 'package:kite/config/share_link.dart';
 
 void main() {
   group('hysteria2 链接', () {
     test('解析官方文档示例, 含多端口和混淆', () {
-      final node = parseHysteria2Link(
+      final node = parseShareLink(
         'hysteria2://letmein@example.com:123,5000-6000/?insecure=1'
         '&obfs=gecko&obfs-password=gawr%26gura&sni=real.example.com#cool%20server',
       );
@@ -24,7 +25,7 @@ void main() {
     });
 
     test('缺省端口为 443, 缺省名称为主机', () {
-      final node = parseHysteria2Link('hy2://user:p%40ss@example.com');
+      final node = parseShareLink('hy2://user:p%40ss@example.com');
       expect(node.name, 'example.com');
       expect(node.outbound['server_port'], 443);
       expect(node.outbound['password'], 'user:p@ss');
@@ -32,14 +33,21 @@ void main() {
       expect(node.outbound['tls'], {'enabled': true});
     });
 
+    test('mport 转成端口跳跃范围', () {
+      final node = parseShareLink('hy2://a@example.com:443?mport=20000-30000');
+      expect(node.outbound['server_ports'], ['20000:30000']);
+      expect(node.outbound.containsKey('server_port'), isFalse);
+    });
+
     test('IPv6 主机去掉方括号', () {
-      final node = parseHysteria2Link('hy2://a@[2001:db8::1]:8443/#v6');
+      final node = parseShareLink('hy2://a@[2001:db8::1]:8443/#v6');
       expect(node.outbound['server'], '2001:db8::1');
       expect(node.outbound['server_port'], 8443);
     });
 
     for (final link in [
-      'vless://a@example.com:443',
+      'trojan://a@example.com:443',
+      'hy2://a@example.com?mport=1-2-3',
       'hy2://a@example.com:70000',
       'hy2://a@example.com:6000-5000',
       'hy2://a@example.com:1-2-3',
@@ -51,7 +59,53 @@ void main() {
       'hy2://%zz@example.com',
     ]) {
       test('拒绝 $link', () {
-        expect(() => parseHysteria2Link(link), throwsFormatException);
+        expect(() => parseShareLink(link), throwsFormatException);
+      });
+    }
+  });
+
+  group('vless 链接', () {
+    const base = 'vless://b831381d-6324-4d53-ad4f-8cda48b30811@example.com:443';
+
+    test('解析 TLS + WebSocket', () {
+      final node = parseShareLink(
+        '$base?encryption=none&security=tls&type=ws&fp=chrome'
+        '&host=cdn.example.com&sni=cdn.example.com&path=%2Fabc#%E4%B8%9C%E4%BA%AC',
+      );
+      expect(node.name, '东京');
+      expect(node.outbound, {
+        'type': 'vless',
+        'server': 'example.com',
+        'server_port': 443,
+        'uuid': 'b831381d-6324-4d53-ad4f-8cda48b30811',
+        'tls': {
+          'enabled': true,
+          'server_name': 'cdn.example.com',
+          'utls': {'enabled': true, 'fingerprint': 'chrome'},
+        },
+        'transport': {
+          'type': 'ws',
+          'path': '/abc',
+          'headers': {'Host': 'cdn.example.com'},
+        },
+      });
+    });
+
+    for (final link in [
+      '$base?type=ws',
+      '$base?security=tls',
+      '$base?security=reality&type=ws',
+      '$base?security=tls&type=grpc',
+      '$base?security=tls&type=ws&flow=xtls-rprx-vision',
+      '$base?security=tls&type=ws&encryption=mlkem768x25519plus',
+      '$base?security=tls&type=ws&fp=netscape',
+      '$base?security=tls&type=ws&path=%2Fa%3Fed%3D2048',
+      '$base?security=tls&type=ws&pbk=x',
+      'vless://example.com:443?security=tls&type=ws',
+      'vless://a@example.com:1-2?security=tls&type=ws',
+    ]) {
+      test('拒绝 $link', () {
+        expect(() => parseShareLink(link), throwsFormatException);
       });
     }
   });

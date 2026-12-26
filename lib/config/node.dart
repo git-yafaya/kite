@@ -2,14 +2,22 @@
 import 'dart:math';
 
 class Node {
-  Node({required this.id, required this.name, required this.outbound});
+  Node({
+    required this.id,
+    required this.name,
+    required this.outbound,
+    this.subscriptionId,
+  });
 
-  Node.create({required this.name, required this.outbound}) : id = _randomId();
+  Node.create({required this.name, required this.outbound})
+    : id = randomId(),
+      subscriptionId = null;
 
   Node.fromJson(Map<String, dynamic> json)
     : id = json['id'] as String,
       name = json['name'] as String,
-      outbound = json['outbound'] as Map<String, dynamic>;
+      outbound = json['outbound'] as Map<String, dynamic>,
+      subscriptionId = json['subscription'] as String?;
 
   /// 同时用作 sing-box 出站的 tag, 因此节点可以重名, 改名也不影响内核记住的选择.
   final String id;
@@ -18,14 +26,18 @@ class Node {
   /// 不含 tag 的出站配置.
   final Map<String, dynamic> outbound;
 
+  /// 来自哪个订阅, 手动添加的为 null.
+  final String? subscriptionId;
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'outbound': outbound,
+    'subscription': ?subscriptionId,
   };
 }
 
-String _randomId() {
+String randomId() {
   final random = Random.secure();
   return List.generate(
     8,

@@ -69,6 +69,55 @@ void main() {
     expect(state.nodes.single.name, 'new');
   });
 
+  test('订阅: 刷新只替换自己的节点, 失败时不动现有节点', () async {
+    var links = 'hy2://a@x.com#one\nhy2://a@x.com#two\ntrojan://a@x.com';
+    var status = HttpStatus.ok;
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    server.listen((request) async {
+      request.response
+        ..statusCode = status
+        ..write(base64.encode(utf8.encode(links)));
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final url = Uri.parse('http://127.0.0.1:${server.port}/sub');
+
+    final state = await AppState.load();
+    await state.importText('hy2://a@x.com#manual');
+    expect(await state.addSubscription(url), 1);
+    expect(state.nodes.map((node) => node.name), ['manual', 'one', 'two']);
+    final two = state.nodes.last.id;
+    await state.select(two);
+
+    links = 'hy2://b@y.com#two\nhy2://b@y.com#three';
+    // 地址相同等于刷新, 不会多出一个订阅.
+    expect(await state.addSubscription(url), 0);
+    expect(state.subscriptions, hasLength(1));
+    expect(state.nodes.map((node) => node.name), ['manual', 'two', 'three']);
+    expect(state.selected, two);
+    expect(state.nodes[1].outbound['server'], 'y.com');
+
+    status = HttpStatus.forbidden;
+    await expectLater(
+      state.refreshSubscription(state.subscriptions.single),
+      throwsA(isA<SubscriptionException>()),
+    );
+    expect(state.nodes, hasLength(3));
+    expect(state.refreshing, isEmpty);
+
+    final reloaded = await AppState.load();
+    expect(reloaded.subscriptions.single.url, url);
+    expect(
+      reloaded.nodes.last.subscriptionId,
+      reloaded.subscriptions.single.id,
+    );
+
+    await state.removeSubscription(state.subscriptions.single.id);
+    expect(state.nodes.single.name, 'manual');
+    expect(state.selected, autoTag);
+    expect(state.subscriptions, isEmpty);
+  });
+
   test('连接时把完整配置交给内核', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');

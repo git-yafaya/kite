@@ -117,7 +117,7 @@ int? _parsePacketSize(String text) {
 Map<String, dynamic> _parsePorts(String text) {
   final ranges = [
     for (final part in text.split(','))
-      [for (final port in part.trim().split('-')) _parsePort(port)],
+      [for (final port in part.trim().split('-')) parsePort(port)],
   ];
   if (ranges.any((range) => range.length > 2 || range.first > range.last)) {
     throw FormatException('端口范围有误: $text');
@@ -132,7 +132,7 @@ Map<String, dynamic> _parsePorts(String text) {
   };
 }
 
-int _parsePort(String text) {
+int parsePort(String text) {
   final port = int.tryParse(text);
   if (port == null || port < 1 || port > 65535) {
     throw FormatException('端口有误: $text');
