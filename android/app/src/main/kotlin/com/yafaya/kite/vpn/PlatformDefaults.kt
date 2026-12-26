@@ -74,8 +74,9 @@ interface PlatformDefaults : PlatformInterface {
 
     override fun cancelNotification(identifier: String, typeID: Int) {}
 
+    // 内核在安卓上每个连接都会来查所属应用, 报错会让它每次记一行日志. -1 表示未知, 它就不记.
     override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
-        unsupported("find connection owner")
+        ConnectionOwner().apply { userId = -1 }
 
     override fun startNeighborMonitor(listener: NeighborUpdateListener): Unit = unsupported("neighbor monitor")
 
