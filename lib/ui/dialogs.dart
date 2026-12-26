@@ -39,12 +39,38 @@ Future<void> showRuleDialog(
   SiteRule? rule,
 ]) => _showCentered(context, _RuleDialog(state, rule));
 
-Future<bool> confirmDelete(BuildContext context, String name) async {
+Future<bool> confirmDelete(BuildContext context, String name) =>
+    _confirm(context, title: '删除「$name」？', action: '删除', danger: true);
+
+Future<bool> confirmExport(BuildContext context) => _confirm(
+  context,
+  title: '导出备份',
+  text: '备份中有节点密码和订阅地址，请勿分享给他人。',
+  action: '导出',
+);
+
+Future<bool> confirmRestore(BuildContext context, Backup backup) => _confirm(
+  context,
+  title: '恢复备份？',
+  text:
+      '备份中有 ${backup.nodes.length} 个节点、${backup.siteRules.length} 条规则。'
+      '恢复后会替换当前的节点、规则和设置。',
+  action: '恢复',
+);
+
+Future<bool> _confirm(
+  BuildContext context, {
+  required String title,
+  required String action,
+  String? text,
+  bool danger = false,
+}) async {
   final confirmed = await _showCentered<bool>(
     context,
     Builder(
       builder: (context) => AlertDialog(
-        title: Text('删除「$name」？'),
+        title: Text(title),
+        content: text == null ? null : Text(text),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -52,10 +78,12 @@ Future<bool> confirmDelete(BuildContext context, String name) async {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: const Text('删除'),
+            style: danger
+                ? TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  )
+                : null,
+            child: Text(action),
           ),
         ],
       ),

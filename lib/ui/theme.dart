@@ -144,6 +144,7 @@ ThemeData _buildTheme({
         fontSize: 20,
         fontWeight: FontWeight.w600,
       ),
+      contentTextStyle: TextStyle(color: muted, fontSize: 15, height: 22 / 15),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

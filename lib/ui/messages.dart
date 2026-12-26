@@ -1,4 +1,4 @@
-// 底部提示: 内核启动失败, 订阅更新结果, 测试失败, 控制中心开关的添加结果.
+// 底部提示: 内核启动失败, 订阅更新结果, 测试失败, 控制中心开关的添加结果, 备份的导出和恢复结果.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -51,6 +51,51 @@ Future<void> showTileResult(
     case TileResult.unsupported:
       _show(messenger, '请在控制中心的编辑页面手动添加 Kite 开关');
   }
+}
+
+/// 用户在系统的保存界面里取消时不提示. 平台侧的报错本身就是完整的句子.
+Future<void> showExportResult(
+  ScaffoldMessengerState messenger,
+  Future<bool> export,
+) async {
+  try {
+    if (await export) _show(messenger, '备份已导出');
+  } on ConfigNotApplied catch (error) {
+    _show(messenger, '导出失败：${error.reason}');
+  } on PlatformException catch (error) {
+    _show(messenger, error.message!);
+  }
+}
+
+/// 用户取消或文件不能用时返回 null, 后者会提示原因.
+Future<Backup?> readBackup(
+  ScaffoldMessengerState messenger,
+  Future<Backup?> pick,
+) async {
+  try {
+    return await pick;
+  } on FormatException catch (error) {
+    _show(messenger, error.message);
+  } on PlatformException catch (error) {
+    _show(messenger, error.message!);
+  }
+  return null;
+}
+
+Future<void> showRestoreResult(
+  ScaffoldMessengerState messenger,
+  Future<void> restore,
+) async {
+  String text;
+  try {
+    await restore;
+    text = '备份已恢复';
+  } on ConfigNotApplied catch (error) {
+    text = '恢复失败：${error.reason}';
+  } on PlatformException catch (error) {
+    text = '备份已恢复，但重新连接失败：${error.message}';
+  }
+  _show(messenger, text);
 }
 
 /// [update] 返回跳过的链接数.
