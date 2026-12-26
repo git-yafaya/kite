@@ -61,19 +61,11 @@ List<Node> _parseJson(String text) {
   for (final (index, entry) in entries.indexed) {
     if (entry is Map && _groupTypes.contains(entry['type'])) continue;
     final tag = entry is Map ? entry['tag'] : null;
-    final name = tag is String && tag.isNotEmpty ? tag : null;
+    final name = tag is String ? tag : '';
     try {
-      final outbound = checkedOutbound(entry);
-      final server = outbound['server'];
-      nodes.add(
-        Node.create(
-          name:
-              name ?? (server is String ? server : outbound['type'] as String),
-          outbound: outbound,
-        ),
-      );
+      nodes.add(Node.create(name: name, outbound: checkedOutbound(entry)));
     } on FormatException catch (error) {
-      final label = name == null ? '第 ${index + 1} 个出站' : '节点「$name」';
+      final label = name.trim().isEmpty ? '第 ${index + 1} 个出站' : '节点「$name」';
       throw FormatException('$label：${error.message}');
     }
   }

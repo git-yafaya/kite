@@ -3,6 +3,16 @@ import 'package:kite/config/node_parser.dart';
 import 'package:kite/config/share_link.dart';
 
 void main() {
+  test('链接和 JSON 的纯空白名称使用主机名，正常名称保持原样', () {
+    expect(parseShareLink('hy2://a@x.example#%20%20').name, 'x.example');
+    expect(parseShareLink('hy2://a@x.example#%20JP%20').name, ' JP ');
+    final nodes = parseNodes(
+      '[{"type":"http","server":"y.example","tag":"   "},'
+      '{"type":"http","server":"z.example","tag":"東京 2"}]',
+    );
+    expect(nodes.map((n) => n.name), ['y.example', '東京 2']);
+  });
+
   group('hysteria2 链接', () {
     test('解析官方文档示例, 含多端口和混淆', () {
       final node = parseShareLink(

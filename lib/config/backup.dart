@@ -94,7 +94,6 @@ class Backup {
         throw const FormatException('备份中的节点标识重复或与内核冲突');
       }
       final name = _field<String>(row, 'name');
-      if (name.trim().isEmpty) throw const FormatException('备份中有未命名的节点');
       final source = row['subscription'];
       if (source != null && !ids.contains(source)) {
         throw const FormatException('备份中缺少节点对应的订阅');

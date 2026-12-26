@@ -4,20 +4,29 @@ import 'dart:math';
 class Node {
   Node({
     required this.id,
-    required this.name,
+    required String name,
     required this.outbound,
     this.subscriptionId,
-  });
+  }) : name = name.trim().isEmpty ? _defaultName(outbound) : name;
 
-  Node.create({required this.name, required this.outbound})
-    : id = randomId(),
-      subscriptionId = null;
+  Node.create({required String name, required Map<String, dynamic> outbound})
+    : this(id: randomId(), name: name, outbound: outbound);
 
   Node.fromJson(Map<String, dynamic> json)
-    : id = json['id'] as String,
-      name = json['name'] as String,
-      outbound = json['outbound'] as Map<String, dynamic>,
-      subscriptionId = json['subscription'] as String?;
+    : this(
+        id: json['id'] as String,
+        name: json['name'] as String,
+        outbound: json['outbound'] as Map<String, dynamic>,
+        subscriptionId: json['subscription'] as String?,
+      );
+
+  // 分享链接、JSON 和旧版已保存的数据都可能只有空白名称。
+  static String _defaultName(Map<String, dynamic> outbound) {
+    final server = outbound['server'];
+    return server is String && server.trim().isNotEmpty
+        ? server
+        : outbound['type'] as String;
+  }
 
   /// 同时用作 sing-box 出站的 tag, 因此节点可以重名, 改名也不影响内核记住的选择.
   final String id;

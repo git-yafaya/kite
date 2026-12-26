@@ -56,13 +56,12 @@ Node parseShareLink(String text) {
   final _Link link;
   try {
     final host = match[3]!.replaceAll(RegExp(r'[\[\]]'), '');
-    final name = Uri.decodeComponent(match[6] ?? '');
     link = (
       user: Uri.decodeComponent(match[2] ?? ''),
       host: host,
       ports: match[4] ?? '443',
       params: Uri.splitQueryString(match[5] ?? ''),
-      name: name.isEmpty ? host : name,
+      name: Uri.decodeComponent(match[6] ?? ''),
     );
   } on ArgumentError {
     throw const FormatException('链接里的百分号编码有误');

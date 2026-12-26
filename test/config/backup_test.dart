@@ -74,6 +74,18 @@ void main() {
     expect(decoded.subscriptions.single.url.query, 'code=fixture');
   });
 
+  test('旧版空白名称在加载和恢复时取出站服务器，保留 ID 和归属', () {
+    final value = data();
+    final row = value['nodes'][1] as Map<String, dynamic>;
+    row['name'] = '   ';
+    expect(Node.fromJson(row).name, 'b.example');
+    final decoded = Backup.decode(jsonEncode(value));
+    expect(decoded.nodes.last.name, 'b.example');
+    expect(decoded.nodes.last.subscriptionId, 's1');
+    expect(decoded.selected, decoded.nodes.last.id);
+    expect(Backup.decode(jsonEncode(decoded)).nodes.last.name, 'b.example');
+  });
+
   test('找不到原选择时恢复为自动，空列表也是有效配置', () {
     final value = data()..['selected'] = 'gone';
     expect(Backup.decode(jsonEncode(value)).selected, autoTag);
