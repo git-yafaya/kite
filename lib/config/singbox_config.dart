@@ -188,7 +188,11 @@ Map<String, dynamic> buildTestConfig({
     'strategy': 'ipv4_only',
   },
   'inbounds': [_exitProxy(nodes, clashSecret)],
-  'outbounds': _nodeOutbounds(nodes),
+  'outbounds': [
+    ..._nodeOutbounds(nodes),
+    // 正式配置里的节点可以显式引用 direct，未连接时测试也要能找到它。
+    {'type': 'direct', 'tag': directTag},
+  ],
   'route': {
     'rules': _exitProxyRules(nodes),
     'auto_detect_interface': true,

@@ -18,6 +18,22 @@ List<Node> parseNodes(String input) {
   ];
 }
 
+/// 编辑单个出站时沿用节点的 ID 和名称，不把粘贴的 tag 写回出站。
+Map<String, dynamic> parseOutbound(String text) => _outbound(jsonDecode(text));
+
+Map<String, dynamic> _outbound(Object? entry) {
+  if (entry is! Map<String, dynamic> || entry['type'] is! String) {
+    throw const FormatException('出站缺少 type 字段');
+  }
+  if (_groupTypes.contains(entry['type'])) {
+    throw const FormatException('请填写一个节点出站');
+  }
+  if (entry['type'] == 'hysteria2') {
+    Hysteria2Fields.fromOutbound(entry).checkedServerFields();
+  }
+  return {...entry}..remove('tag');
+}
+
 /// 接受单个出站, 出站数组, 或带 outbounds 的完整配置.
 List<Node> _parseJson(String text) {
   final Object? json = jsonDecode(text);
@@ -30,25 +46,24 @@ List<Node> _parseJson(String text) {
   if (entries is! List) throw const FormatException('outbounds 应为数组');
 
   final nodes = <Node>[];
-  for (final entry in entries) {
-    if (entry is! Map<String, dynamic> || entry['type'] is! String) {
-      throw const FormatException('出站缺少 type 字段');
+  for (final (index, entry) in entries.indexed) {
+    if (entry is Map && _groupTypes.contains(entry['type'])) continue;
+    final tag = entry is Map ? entry['tag'] : null;
+    final name = tag is String && tag.isNotEmpty ? tag : null;
+    try {
+      final outbound = _outbound(entry);
+      final server = outbound['server'];
+      nodes.add(
+        Node.create(
+          name:
+              name ?? (server is String ? server : outbound['type'] as String),
+          outbound: outbound,
+        ),
+      );
+    } on FormatException catch (error) {
+      final label = name == null ? '第 ${index + 1} 个出站' : '节点「$name」';
+      throw FormatException('$label：${error.message}');
     }
-    if (_groupTypes.contains(entry['type'])) continue;
-    // 提前暴露类型错误, 否则要到编辑节点时才会出错.
-    if (entry['type'] == 'hysteria2') Hysteria2Fields.fromOutbound(entry);
-    final tag = entry['tag'];
-    final server = entry['server'];
-    nodes.add(
-      Node.create(
-        name: tag is String && tag.isNotEmpty
-            ? tag
-            : server is String
-            ? server
-            : entry['type'] as String,
-        outbound: {...entry}..remove('tag'),
-      ),
-    );
   }
   if (nodes.isEmpty) throw const FormatException('没有找到节点');
   return nodes;

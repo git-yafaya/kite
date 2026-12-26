@@ -51,9 +51,18 @@ class Hysteria2Fields {
   final String minPacketSize;
   final String maxPacketSize;
 
+  /// 解析表单约束。检查原始 JSON 时只校验，不用表单默认值覆盖 TLS 等字段。
+  Map<String, dynamic> checkedServerFields() {
+    if (server.isEmpty) throw const FormatException('请填写服务器地址');
+    return {
+      'server': server,
+      ..._parsePorts(ports),
+      if (obfs != Obfs.none) 'obfs': _obfsJson(),
+    };
+  }
+
   /// 写回 [base], 保留表单没有覆盖的字段.
   Map<String, dynamic> applyTo(Map<String, dynamic> base) {
-    if (server.isEmpty) throw const FormatException('请填写服务器地址');
     final outbound = {...base}
       ..remove('server_port')
       ..remove('server_ports')
@@ -64,10 +73,8 @@ class Hysteria2Fields {
     return {
       ...outbound,
       'type': 'hysteria2',
-      'server': server,
-      ..._parsePorts(ports),
+      ...checkedServerFields(),
       'password': password,
-      if (obfs != Obfs.none) 'obfs': _obfsJson(),
       'tls': {
         ...tls,
         'enabled': true,

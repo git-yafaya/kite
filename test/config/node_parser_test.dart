@@ -135,6 +135,45 @@ void main() {
       expect(nodes.single.name, 'x.com');
     });
 
+    test('导入和 JSON 编辑共用端口、混淆校验，保留原始 TLS 字段', () {
+      for (final fields in [
+        '"server_port":0',
+        '"server_port":"443"',
+        '"server_port":65536',
+        '"server_ports":["6000:5000"]',
+        '"obfs":{"type":"gecko","password":"o","min_packet_size":1300}',
+      ]) {
+        final raw = '{"type":"hysteria2","server":"node.example",$fields}';
+        expect(() => parseNodes(raw), throwsFormatException);
+        expect(() => parseOutbound(raw), throwsFormatException);
+      }
+      const raw =
+          '{"type":"hysteria2","tag":"JP","server":"node.example",'
+          '"server_port":443,"tls":{"enabled":false},"detour":"direct"}';
+      final edited = parseOutbound(raw);
+      expect(edited, parseNodes(raw).single.outbound);
+      expect(edited['tls'], {'enabled': false});
+      expect(edited['detour'], 'direct');
+      expect(edited, isNot(contains('tag')));
+      expect(() => parseOutbound('{"type":"selector"}'), throwsFormatException);
+    });
+
+    test('批量输入指出哪一条无法导入', () {
+      expect(
+        () => parseNodes(
+          '[{"type":"hysteria2","server":"a.com"},'
+          '{"type":"hysteria2","tag":"HK","server":"b.com","server_port":0}]',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            '错误位置',
+            contains('HK'),
+          ),
+        ),
+      );
+    });
+
     for (final input in [
       '',
       '{',

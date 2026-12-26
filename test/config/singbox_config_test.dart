@@ -194,7 +194,10 @@ void main() {
     );
     final ids = [for (final node in nodes) node.id];
     expect([for (final item in config['inbounds']) item['type']], ['mixed']);
-    expect([for (final out in config['outbounds']) out['tag']], ids);
+    expect(
+      [for (final out in config['outbounds']) out['tag']],
+      [...ids, directTag],
+    );
     expect(config['route'].containsKey('rule_set'), isFalse);
     expect([
       for (final rule in config['route']['rules']) rule['outbound'],
