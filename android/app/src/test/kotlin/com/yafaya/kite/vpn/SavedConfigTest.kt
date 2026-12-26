@@ -14,7 +14,7 @@ class SavedConfigTest {
     @Test fun upgradeBeforeFirstTileClick() {
         val file = folder.newFile("kite-config.json")
         file.writeText("""{
-            "outbounds":[{"type":"selector","default":"n2"}],
+            "outbounds":[{"type":"selector","default":"n2"},{"type":"hysteria2","tag":"n2","detour":"direct"}],
             "http_clients":[{"tag":"rule-set","detour":"proxy"}],
             "route":{"default_http_client":"rule-set","final":"proxy","rule_set":[
                 {"type":"remote","tag":"geosite-cn","format":"binary","url":"https://example.com/sites"},
@@ -29,6 +29,7 @@ class SavedConfigTest {
         assertFalse(route.has("default_http_client"))
         assertEquals("proxy", route.getString("final"))
         assertEquals("n2", config.getJSONArray("outbounds").getJSONObject(0).getString("default"))
+        assertFalse(config.getJSONArray("outbounds").getJSONObject(1).has("detour"))
         for ((i, tag) in listOf("geosite-cn", "geoip-cn").withIndex()) {
             val set = route.getJSONArray("rule_set").getJSONObject(i)
             assertEquals("local", set.getString("type"))

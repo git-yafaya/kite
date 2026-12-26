@@ -188,11 +188,7 @@ Map<String, dynamic> buildTestConfig({
     'strategy': 'ipv4_only',
   },
   'inbounds': [_exitProxy(nodes, clashSecret)],
-  'outbounds': [
-    ..._nodeOutbounds(nodes),
-    // 正式配置里的节点可以显式引用 direct，未连接时测试也要能找到它。
-    {'type': 'direct', 'tag': directTag},
-  ],
+  'outbounds': _nodeOutbounds(nodes),
   'route': {
     'rules': _exitProxyRules(nodes),
     'auto_detect_interface': true,
@@ -210,7 +206,14 @@ const _localDnsServer = {
 };
 
 List<Map<String, dynamic>> _nodeOutbounds(List<Node> nodes) => [
-  for (final node in nodes) {...node.outbound, 'tag': node.id},
+  for (final node in nodes)
+    {
+      // Kite 的 direct 没有额外拨号参数。显式引用它能通过检查，但首次拨号会失败。
+      for (final entry in node.outbound.entries)
+        if (entry.key != 'detour' || entry.value != directTag)
+          entry.key: entry.value,
+      'tag': node.id,
+    },
 ];
 
 /// 查出口 IP 的入站, 用户名是节点 id.

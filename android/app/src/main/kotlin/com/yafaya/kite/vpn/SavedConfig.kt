@@ -41,6 +41,12 @@ internal class SavedConfig(directory: File) {
         }
         route.remove("default_http_client")
         json.remove("http_clients")
+        // 旧版磁贴直接读取已生成的配置，也要去掉指向空 direct 的拨号引用。
+        val outbounds = json.getJSONArray("outbounds")
+        for (i in 0 until outbounds.length()) {
+            val outbound = outbounds.getJSONObject(i)
+            if (outbound.optString("detour") == "direct") outbound.remove("detour")
+        }
         val nodes = JSONArray(readOldNodes())
         val names = JSONObject()
         for (i in 0 until nodes.length()) {

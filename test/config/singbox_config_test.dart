@@ -185,6 +185,32 @@ void main() {
     }
   });
 
+  test('生成时只省略空 direct 引用，不改写原节点和其他依赖', () {
+    final nodes = parseNodes(
+      '[{"type":"http","server":"a.com","detour":"direct"},'
+      '{"type":"http","server":"b.com","detour":"other"}]',
+    );
+    for (final config in [
+      buildConfig(
+        nodes: nodes,
+        selected: autoTag,
+        mode: RouteMode.rule,
+        clashAddress: '127.0.0.1:9797',
+        clashSecret: 's',
+      ),
+      buildTestConfig(
+        nodes: nodes,
+        clashAddress: '127.0.0.1:9797',
+        clashSecret: 's',
+      ),
+    ]) {
+      final outputs = {for (final out in config['outbounds']) out['tag']: out};
+      expect(outputs[nodes.first.id].containsKey('detour'), isFalse);
+      expect(outputs[nodes.last.id]['detour'], 'other');
+    }
+    expect(nodes.first.outbound['detour'], directTag);
+  });
+
   test('测试用的配置不建 tun, 不加载规则集, 每个节点都能测', () {
     final nodes = parseNodes('hy2://a@x.com#one\nhy2://b@y.com#two');
     final config = buildTestConfig(
@@ -194,10 +220,7 @@ void main() {
     );
     final ids = [for (final node in nodes) node.id];
     expect([for (final item in config['inbounds']) item['type']], ['mixed']);
-    expect(
-      [for (final out in config['outbounds']) out['tag']],
-      [...ids, directTag],
-    );
+    expect([for (final out in config['outbounds']) out['tag']], ids);
     expect(config['route'].containsKey('rule_set'), isFalse);
     expect([
       for (final rule in config['route']['rules']) rule['outbound'],

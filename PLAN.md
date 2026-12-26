@@ -36,7 +36,7 @@
 1. **节点管理**: 手动添加和编辑 Hysteria2 节点 (含 gecko 混淆及其 `min_packet_size` / `max_packet_size`); 导入 `hysteria2://` 和 `vless://` 分享链接; 粘贴 sing-box 原始 JSON. 不做 Clash YAML 转换.
    - vless 只支持自建节点实际使用的 TLS + WebSocket, 其他组合直接报错.
    - 自建订阅: 内容为 base64 编码的链接列表, 添加时下载一次, 之后手动刷新. 不支持的链接跳过并提示条数.
-   - 导入和编辑共用字段检查，保存前由 libbox 检查候选配置。新输入错误时保留原数据。遇到旧版留下的坏节点，可以在 JSON 编辑页修复或删除，整份配置可用后再替换启动配置。暂不重写原始 JSON 里节点之间的 tag 引用。
+   - 导入和编辑共用字段检查，保存前由 libbox 检查候选配置。新输入错误时保留原数据。遇到旧版留下的坏节点，可以在 JSON 编辑页修复或删除，整份配置可用后再替换启动配置。暂不重写节点之间的 tag 引用。Kite 的 direct 没有额外拨号参数，运行和测速配置省略节点的 `detour: "direct"`，原始 JSON 保留。
 2. **配置生成**: 按模板生成 sing-box 配置.
    - 入站: tun.
    - 出站: 各节点 + selector + urltest + direct.
