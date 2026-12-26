@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.yafaya.kite.MainActivity
 import com.yafaya.kite.R
@@ -47,6 +48,8 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
     // 启停都在这一个线程里排队执行, 不会交错.
     private val worker = Executors.newSingleThreadExecutor()
     private var commandServer: CommandServer? = null
+    // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
+    @Volatile private var tun: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
@@ -82,6 +85,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
                 // 内核服务没起来 (重载失败时旧实例也已关闭), 只关掉 CommandServer, 不调 closeService
                 server?.close()
                 commandServer = null
+                closeTun()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 // 先停服务再通知, 否则用户紧接着点连接时, 新的启动会被这里的 stopSelf 停掉
@@ -98,10 +102,16 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
                 it.close()
             }
             commandServer = null
+            closeTun()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             VpnState.post(VpnStatus.stopped)
         }
+    }
+
+    private fun closeTun() {
+        tun?.close()
+        tun = null
     }
 
     private fun setupLibbox() {
@@ -153,8 +163,11 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
             options.includePackage.forEach { builder.addAllowedApplication(it) }
             options.excludePackage.forEach { builder.addDisallowedApplication(it) }
         }
-        // fd 交给内核, 由 sing-tun 在关闭时负责 close
-        return checkNotNull(builder.establish()) { "VPN permission missing or revoked" }.detachFd()
+        val pfd = checkNotNull(builder.establish()) { "VPN permission missing or revoked" }
+        // 重载时内核会再次 openTun, 新接口建好后再关旧的, VPN 不会中断
+        tun?.close()
+        tun = pfd
+        return pfd.fd
     }
 
     // ---- CommandServerHandler: 内核发来的控制请求 ----

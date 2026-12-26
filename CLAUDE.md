@@ -40,3 +40,8 @@
 - 只编 arm64: `flutter build apk --target-platform android-arm64`. 本机没装 Rosetta, Flutter 的 32 位 gen_snapshot 只有 x64 版, 不指定会卡住; 真机和 Apple Silicon 上的模拟器都是 arm64.
 - 不要跑 `flutter doctor`: 同样会卡在 x64 的 gen_snapshot 上.
 - minSdk 31: 默认网络监听用 `registerBestMatchingNetworkCallback`, 需要 Android 12.
+
+## 模拟器测试
+
+- AVD 名为 `kite`. 不要在 VPN 连着时覆盖安装 App: 模拟器里 App 的网络会坏掉 (连接一直卡在 SYN_SENT), 要重启模拟器才能恢复. 先断开再 `adb install -r`.
+- 模拟器的流量经过 Mac 上的 Clash 再出去, 所以延迟比真机高, 而且 hysteria2 的端口跳跃 (mport) 在模拟器里连不上 (经 Clash 转到同一台服务器时, 服务器的端口转发规则不生效). 这两项要在真机上验证.
