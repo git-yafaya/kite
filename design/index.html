@@ -147,24 +147,24 @@ button.card .card-head { height: 21px; }
 .speed svg { display: block; width: 100%; height: 112px; }
 
 /* ---------- 配置: config_tab.dart ---------- */
-.auto { display: flex; gap: 16px; padding: 20px 14px; font-size: 15px; line-height: 21px; font-weight: 600; }
-.auto span { flex: 1; text-align: right; font-size: 13px; font-weight: 400; color: var(--muted); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.node { height: 94px; padding: 0; }
-[data-exits] .node { height: 112px; }
-.node .in { height: 100%; padding: 14px; display: flex; flex-direction: column; pointer-events: none; position: relative; }
-.node b { flex: 1; font-size: 15px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.node.editable b { padding-right: 28px; }
-.node .meta { display: flex; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.node .meta strong { font-weight: 600; color: var(--accent); }
-.node .bad, .node .meta strong.bad { color: var(--danger); }
-.node .edit { position: absolute; top: 0; right: 0; }
-.node .edit .ic { width: 17px; height: 17px; }
+/* 每个来源一张卡, 一行一个节点. 延迟靠右对齐, 选中的行垫一层淡主色 */
+.nodes { padding: 6px; }
+.node { position: relative; display: flex; align-items: center; min-height: 60px; padding: 8px 10px; border-radius: 18px; transition: background-color var(--time); }
+.node.on { background: var(--tint); }
+.node .hit { border-radius: inherit; }
+.node .text { flex: 1; min-width: 0; pointer-events: none; }
+.node b { display: block; font-size: 16px; line-height: 22px; font-weight: 500; }
+.node.on b { font-weight: 600; }
+.node small { display: block; font-size: 13px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.node strong { margin-left: 12px; font-size: 15px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; pointer-events: none; }
+.node .bad { color: var(--danger); }
+.node .edit { position: relative; margin: -8px -10px -8px 0; }
+.node .edit .ic { width: 18px; height: 18px; }
 .sub-head { display: flex; align-items: center; padding-left: 4px; margin-right: -8px; font-size: 14px; font-weight: 500; color: var(--muted); }
 .sub-head .ic { width: 20px; height: 20px; }
-.sub-head + .grid { margin-top: 0; }
+.sub-head + .nodes { margin-top: 0; }
 
-/* 首页还没有配置时的画面. 颜色都从种子色推导 */
+/* 还没有配置时的画面: 首页的风筝在天上, 配置页的停在山坡上, 两页的山连成一片. 颜色都从种子色推导 */
 .welcome { height: 100%; display: flex; flex-direction: column; padding-bottom: 100px; }
 .sky { position: relative; flex: 1; min-height: 360px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; background: var(--tint); }
 .sky svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -176,10 +176,6 @@ button.card .card-head { height: 21px; }
 .sky .string { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; }
 .sky .flyer { fill: none; stroke: var(--accent); stroke-width: .36; stroke-linecap: round; stroke-linejoin: round; }
 .sky .sail { fill: var(--on-hero); }
-
-/* 空状态: empty_state.dart, kite_mark.dart */
-.empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; color: var(--muted); }
-.kite { width: 96px; height: 96px; fill: none; stroke: var(--accent); stroke-width: .857; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- 底部导航: nav_bar.dart ---------- */
 .nav { position: absolute; left: 50%; bottom: 24px; width: 288px; height: 60px; margin-left: -144px; display: flex; border-radius: 30px; background: var(--card); border: 1px solid var(--raised); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 12%, transparent); z-index: 2; }
@@ -335,14 +331,26 @@ button.card .card-head { height: 21px; }
           <button class="icon-btn" data-act="testDelays" id="delayBtn" aria-label="测延迟" title="测延迟"></button>
           <button class="icon-btn" data-act="import" aria-label="添加订阅或节点" title="添加订阅或节点"><svg class="ic"><use href="#i-add"/></svg></button>
         </div>
-        <button class="card auto" data-act="select" data-id="auto" id="autoCard">自动<span class="ellipsis" id="autoPick"></span></button>
-        <div class="grid" id="ownNodes"></div>
+        <div class="card nodes" id="autoNode"></div>
+        <div class="card nodes" id="ownNodes"></div>
         <div class="sub-head" data-sub><span class="grow ellipsis">sub.example.com</span>
           <button class="icon-btn" data-act="refresh" aria-label="刷新订阅" title="刷新订阅"><svg class="ic"><use href="#i-refresh"/></svg></button>
           <button class="icon-btn" data-act="deleteSub" aria-label="删除订阅" title="删除订阅"><svg class="ic"><use href="#i-delete-outline"/></svg></button></div>
-        <div class="grid" id="subNodes" data-sub></div>
+        <div class="card nodes" id="subNodes" data-sub></div>
       </div>
-      <div class="empty" data-no-nodes></div>
+      <div class="body welcome" data-no-nodes>
+        <div class="header"><h1>配置</h1></div>
+        <div class="card sky">
+          <svg viewBox="0 0 379 718" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <path class="cloud" d="M214 254h98a19 19 0 0 0 0-38h-9a30 30 0 0 0-58-7 23 23 0 0 0-29 7 19 19 0 0 0-2 38ZM54 372h62a13 13 0 0 0 0-26h-5a20 20 0 0 0-38-5 16 16 0 0 0-19 5 13 13 0 0 0 0 26Z"/>
+            <path class="far" d="M0 492C60 440 130 452 210 494S320 500 379 462V718H0Z"/>
+            <path class="near" d="M0 590C90 575 150 540 232 548S340 590 379 604V718H0Z"/>
+            <g class="flyer" transform="translate(196 552) rotate(25) scale(8) translate(-9.36 -15.7)"><path class="sail" d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73Z"/><path d="M22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></g>
+          </svg>
+          <h2>还没有配置</h2>
+          <button class="btn fill" data-act="import">添加订阅或节点</button>
+        </div>
+      </div>
     </section>
 
     <!-- 设置 -->
@@ -474,7 +482,6 @@ function render() {
   document.documentElement.dataset.theme = seg.look === 'system' ? (dark.matches ? 'dark' : 'light') : seg.look;
   phone.style.setProperty('--tab', state.tab);
   phone.dataset.vpn = vpn === 'on' || vpn === 'off' ? vpn : 'busy';
-  phone.toggleAttribute('data-exits', state.exiting || Object.keys(exits).length > 0);
   all('.nav button').forEach((b, i) => b.setAttribute('aria-selected', i === state.tab));
   all('[data-has-nodes]').forEach(e => e.hidden = !nodes.length);
   all('[data-no-nodes]').forEach(e => e.hidden = nodes.length > 0);
@@ -502,14 +509,15 @@ function render() {
   $('delayBtn').innerHTML = state.testing ? '<span class="spin"></span>' : icon('bolt');
   $('exitBtn').disabled = !on || state.exiting;
   $('delayBtn').disabled = $('currentDelay').disabled = !on || state.testing;
-  $('autoCard').classList.toggle('on', selected === 'auto');
-  $('autoPick').textContent = best?.name ?? '选最快的节点';
-  const card = n => `<div class="card tap node ${n.id === selected ? 'on' : ''} ${n.sub ? '' : 'editable'}">
-    <button class="hit" data-act="select" data-id="${n.id}" aria-label="${esc(n.name)}"></button>
-    <div class="in"><b>${esc(n.name)}</b>
-      <div class="meta"><span class="grow ellipsis">${n.type}</span>${n.id in delays ? `<strong class="${delays[n.id] === null ? 'bad' : ''}">${delays[n.id] === null ? '超时' : delays[n.id] + ' ms'}</strong>` : ''}</div>
-      ${n.id in exits ? `<div class="meta ${exits[n.id] ? '' : 'bad'}">${exits[n.id] ?? '出口测试失败'}</div>` : ''}</div>
-    ${n.sub ? '' : `<button class="icon-btn edit" data-act="edit" data-id="${n.id}" aria-label="编辑 ${esc(n.name)}">${icon('edit-outlined')}</button>`}</div>`;
+  const row = (id, name, detail, tested, edit) => `<div class="node ${id === selected ? 'on' : ''}">
+    <button class="hit" data-act="select" data-id="${id}" aria-label="${esc(name)}" aria-pressed="${id === selected}"></button>
+    <div class="text"><b class="ellipsis">${esc(name)}</b><small class="ellipsis">${detail}</small></div>
+    ${tested in delays ? `<strong class="${delays[tested] === null ? 'bad' : ''}">${delays[tested] === null ? '超时' : delays[tested] + ' ms'}</strong>` : ''}
+    ${edit ? `<button class="icon-btn edit" data-act="edit" data-id="${id}" aria-label="编辑 ${esc(name)}">${icon('edit-outlined')}</button>` : ''}</div>`;
+  const exit = n => n.id in exits ? ` · ${exits[n.id] ?? '<span class="bad">出口测试失败</span>'}` : '';
+  const card = n => row(n.id, n.name, n.type + exit(n), n.id, !n.sub);
+  $('autoNode').innerHTML = row('auto', '自动', best ? esc(best.name) : '选最快的节点', best?.id, false);
+  $('ownNodes').hidden = nodes.every(n => n.sub);
   $('ownNodes').innerHTML = nodes.filter(n => !n.sub).map(card).join('');
   $('subNodes').innerHTML = nodes.filter(n => n.sub).map(card).join('');
 
@@ -644,7 +652,6 @@ setInterval(() => {
   renderLogs();
 }, 1000);
 
-all('.empty').forEach(e => e.innerHTML = `<svg class="kite" viewBox="0 0 24 24"><path d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73ZM22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></svg><span>还没有配置</span><button class="btn fill" data-act="import">添加订阅或节点</button>`);
 // 窗口比手机矮时整体缩小
 const fit = () => phone.style.zoom = Math.min(1, (innerHeight - 90) / 930);
 addEventListener('resize', fit); fit();
