@@ -6,8 +6,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// 正式签名, 只在本机, 不提交. 丢了就无法再发能覆盖安装的新版.
-val signing = Properties().apply { rootProject.file("key.properties").inputStream().use(::load) }
+// 调试和单元测试不需要正式签名。缺少发布密钥时禁止生成未签名的正式包。
+val signingFile = rootProject.file("key.properties")
+if (!signingFile.isFile) {
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst { throw GradleException("构建正式包需要 android/key.properties 和对应的签名密钥") }
+    }
+}
 
 android {
     namespace = "com.yafaya.kite"
@@ -34,6 +39,8 @@ android {
 
     signingConfigs {
         create("release") {
+            if (!signingFile.isFile) return@create
+            val signing = Properties().apply { signingFile.inputStream().use(::load) }
             storeFile = file(signing.getProperty("storeFile"))
             storePassword = signing.getProperty("storePassword")
             keyAlias = signing.getProperty("keyAlias")
