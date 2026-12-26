@@ -64,10 +64,13 @@ class ConnectCard extends StatelessWidget {
               fit: StackFit.expand,
               children: [
                 if (busy)
-                  CircularProgressIndicator(
-                    value: MediaQuery.disableAnimationsOf(context) ? 1 : null,
-                    strokeWidth: 2.5,
-                    color: colors.primary,
+                  // 进度环会读成百分比, 状态文字已经说明在连接.
+                  ExcludeSemantics(
+                    child: CircularProgressIndicator(
+                      value: MediaQuery.disableAnimationsOf(context) ? 1 : null,
+                      strokeWidth: 2.5,
+                      color: colors.primary,
+                    ),
                   ),
                 AnimatedContainer(
                   duration: motionDuration(context),

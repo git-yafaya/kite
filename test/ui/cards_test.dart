@@ -14,13 +14,15 @@ void main() {
       MaterialApp(
         theme: darkTheme,
         home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+          data: const MediaQueryData(
+            textScaler: TextScaler.linear(1.5),
+            disableAnimations: true,
+          ),
           child: Material(child: Center(child: card)),
         ),
       ),
     );
-    // 切换途中圆钮外圈一直在转, 不能用 pumpAndSettle.
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
   }
 
   testWidgets('连接卡片: 切换途中不能点, 大字体不溢出', (tester) async {
@@ -42,6 +44,10 @@ void main() {
       );
       await tester.tap(find.text(label));
       expect(taps, tappable ? 1 : 0, reason: label);
+      // 读屏时整张卡片是一个按钮, 依次读状态, 节点, 动作.
+      final semantics = tester.getSemantics(find.text(label));
+      expect(semantics.label, startsWith('$label\n一个名字'));
+      expect(semantics.value, isEmpty);
     }
   });
 
