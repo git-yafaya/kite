@@ -52,8 +52,41 @@ class AutoRecoveryTest {
     @Test fun newDomainsCanStallBeforeAConnectionExists() {
         recovery.watch("A")
         recovery.onDns(0)
-        recovery.onDns(2_000)
-        assertTrue(recovery.needsProbe(3_000, 0))
+        assertFalse(recovery.needsProbe(3_000, 0))
+        recovery.onDns(5_000)
+        assertTrue(recovery.needsProbe(5_500, 0))
+        recovery.onDns(10_000)
+        recovery.onDns(15_000)
+        assertFalse(recovery.needsProbe(25_000, 0))
+    }
+
+    @Test fun isolatedLookupsAndParallelAddressQueriesDoNotProbe() {
+        recovery.watch("A")
+        for (i in 0L..300L) {
+            if (i % 35 == 0L) {
+                recovery.onDns(i * 1_000)
+                recovery.onDns(i * 1_000 + 1)
+            }
+            assertFalse(recovery.needsProbe(i * 1_000 + 500, 0))
+        }
+    }
+
+    @Test fun previousDnsDoesNotAgeANewConnectionOrPostponeItsProbe() {
+        recovery.watch("A")
+        recovery.onDns(0)
+        recovery.onConnect("A", 5_000)
+        assertFalse(recovery.needsProbe(5_500, 0))
+        recovery.onDns(6_000)
+        assertTrue(recovery.needsProbe(8_000, 0))
+    }
+
+    @Test fun followingAnIsolatedLookupANewFailureCanStillTriggerRecovery() {
+        recovery.watch("A")
+        recovery.onDns(0)
+        recovery.onDns(20_000)
+        assertFalse(recovery.needsProbe(20_500, 0))
+        recovery.onDns(25_000)
+        assertTrue(recovery.needsProbe(25_500, 0))
     }
 
     @Test fun resolvedDirectDestinationsAndDisabledAutoDoNotProbe() {

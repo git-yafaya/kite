@@ -4,6 +4,8 @@ package com.yafaya.kite.vpn
 internal class AutoRecovery {
     private companion object {
         const val STALL_MS = 3_000L
+        // 与 sing-box 的 DNSTimeout 一致。间隔更久的独立解析从头计时。
+        const val DNS_TIMEOUT_MS = 10_000L
         const val IDLE_MS = 30_000L
         // v1.14.11 每次拨号最长等待 15 秒，期间不重复探测。
         const val PROBE_GAP_MS = 15_000L
@@ -28,7 +30,7 @@ internal class AutoRecovery {
     /** DNS 劫持发生在连接跟踪之前。解析成功并走直连时，取消这次等待。 */
     @Synchronized
     fun onDns(now: Long) {
-        if (selected != null && waitingSince == null) waitForReply(now, true)
+        if (selected != null && (waitingSince == null || dnsOnly)) waitForReply(now, true)
     }
 
     @Synchronized
@@ -45,8 +47,12 @@ internal class AutoRecovery {
         if (now - lastDemand >= IDLE_MS) checked = false
         lastDemand = now
         if (checked) return
+        val start = waitingSince
+        // 代理连接有自己的起点，不能把之前的一次 DNS 预取当作连接耗时。
+        if (start == null || (dnsOnly && (!resolving || now - start >= DNS_TIMEOUT_MS))) {
+            waitingSince = now
+        }
         dnsOnly = resolving
-        if (waitingSince == null) waitingSince = now
     }
 
     /** 复用亮屏时的每秒采样。持续发起请求也不能推迟第一条请求的检测时间。 */
@@ -58,6 +64,9 @@ internal class AutoRecovery {
             return false
         }
         val start = waitingSince ?: return false
+        // DNS 预取、广告拦截及同一时刻的 A/AAAA 查询都可能没有后续连接。
+        // 只在等了 3 秒后仍有 DNS 请求时触发。Android 16 实测超时约 5 秒会再查。
+        if (dnsOnly && lastDemand - start < STALL_MS) return false
         if (now - start < STALL_MS || now < nextProbeAt) return false
         waitingSince = null
         checked = true
