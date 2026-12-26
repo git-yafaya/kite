@@ -1,4 +1,5 @@
 // 订阅: base64 编码的链接列表. 格式不对时抛 FormatException.
+import 'dart:collection';
 import 'dart:convert';
 
 import 'node.dart';
@@ -59,26 +60,41 @@ bool validSubscriptionPort(Uri url) => validPort(url.port);
   return (nodes: nodes, skipped: skipped);
 }
 
-/// 给刷新得到的节点标上来源, 并按名称沿用旧 id, 这样选中的节点刷新后不会丢.
+/// 刷新后沿用原节点的 ID，避免同名节点换序时手选项跟着换出口。
 List<Node> adoptNodes({
   required String subscriptionId,
   required List<Node> old,
   required List<Node> fresh,
 }) {
-  final pool = [...old];
+  final remaining = old.toSet();
+  final ids = List<String?>.filled(fresh.length, null);
+
+  void matchBy<T>(T Function(Node) key) {
+    if (remaining.isEmpty) return;
+    final groups = <T, Queue<Node>>{};
+    for (final node in remaining) {
+      (groups[key(node)] ??= Queue<Node>()).add(node);
+    }
+    for (final (index, node) in fresh.indexed) {
+      if (ids[index] != null) continue;
+      final group = groups[key(node)];
+      if (group == null || group.isEmpty) continue;
+      final matched = group.removeFirst();
+      remaining.remove(matched);
+      ids[index] = matched.id;
+    }
+  }
+
+  // 先在整份列表里匹配原配置。否则插在前面的新节点会拿走后面同名节点的 ID。
+  matchBy((node) => (node.name, jsonEncode(node.outbound)));
+  matchBy((node) => node.name);
   return [
-    for (final node in fresh)
+    for (final (index, node) in fresh.indexed)
       Node(
-        id: _takeId(pool, node.name) ?? node.id,
+        id: ids[index] ?? node.id,
         name: node.name,
         outbound: node.outbound,
         subscriptionId: subscriptionId,
       ),
   ];
-}
-
-/// 取走后不再参与匹配, 重名的节点因此按先后顺序对应.
-String? _takeId(List<Node> pool, String name) {
-  final index = pool.indexWhere((node) => node.name == name);
-  return index < 0 ? null : pool.removeAt(index).id;
 }

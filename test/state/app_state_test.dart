@@ -163,6 +163,46 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('同名订阅换序、插入和删除后，手选项一直指向原节点，移除后回到自动', () async {
+    var ports = [443, 8443];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final links = ports
+          .map((port) => 'hy2://demo@node.example:$port')
+          .join('\n');
+      request.response.write(base64.encode(utf8.encode(links)));
+      await request.response.close();
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.addSubscription(
+      Uri.parse('http://127.0.0.1:${server.port}/sub'),
+    );
+    final source = state.subscriptions.single;
+    final first = state.nodes.first.id;
+    await state.select(first);
+    for (ports in [
+      [8443, 443],
+      [9443, 443, 8443],
+      [443, 8443],
+    ]) {
+      await state.refreshSubscription(source);
+      expect(state.selected, first);
+      final config = launchConfig(calls.last);
+      final outbounds = config['outbounds'] as List;
+      expect(outbounds.first['default'], first);
+      expect(
+        outbounds.singleWhere((n) => n['tag'] == first)['server_port'],
+        443,
+      );
+    }
+    ports = [8443];
+    await state.refreshSubscription(source);
+    expect(state.selected, autoTag);
+    expect(state.nodes.single.outbound['server_port'], 8443);
+  });
+
   test('非法订阅端口给出可显示的错误，保留现有节点', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);

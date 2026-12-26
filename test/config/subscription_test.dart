@@ -48,6 +48,33 @@ void main() {
     expect(nodes.every((node) => node.subscriptionId == 's'), isTrue);
   });
 
+  test('重名节点先保留配置没变的 ID，再按原顺序分配给有变化的节点', () {
+    Node node(String id, int port) => Node(
+      id: id,
+      name: '同名',
+      outbound: {
+        'type': 'hysteria2',
+        'server': 'node.example',
+        'server_port': port,
+      },
+    );
+    final old = [node('a', 443), node('b', 8443)];
+    Iterable<String> refresh(List<Node> fresh) => adoptNodes(
+      subscriptionId: 's',
+      old: old,
+      fresh: fresh,
+    ).map((n) => n.id);
+
+    final a = node('new-a', 443);
+    final b = node('new-b', 8443);
+    final c = node('new-c', 9443);
+    expect(refresh([b, a]), ['b', 'a']);
+    expect(refresh([c, a, b]), ['new-c', 'a', 'b']);
+    expect(refresh([c, a]), ['b', 'a']);
+    expect(refresh([b]), ['b']);
+    expect(refresh([c, node('new-d', 10443)]), ['a', 'b']);
+  });
+
   test('只有 http(s) 地址算订阅', () {
     expect(parseSubscriptionUrl(' https://example.com/s/x \n')?.path, '/s/x');
     for (final text in ['hy2://a@x.com', '{"a":1}', 'https://', 'abc']) {
