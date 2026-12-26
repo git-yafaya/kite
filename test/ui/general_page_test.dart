@@ -83,7 +83,12 @@ void main() {
         {
           'id': 'a',
           'name': 'Tokyo',
-          'outbound': {'type': 'hysteria2', 'server': 'a.example.com'},
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'a.example.com',
+            'server_port': 443,
+            'tls': {'enabled': true},
+          },
         },
       ]),
     });

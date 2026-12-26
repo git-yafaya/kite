@@ -29,7 +29,12 @@ void main() {
         {
           'id': '1',
           'name': '手动',
-          'outbound': {'type': 'hysteria2', 'server': 'node.example'},
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'node.example',
+            'server_port': 443,
+            'tls': {'enabled': true},
+          },
         },
         {
           'id': '2',
