@@ -174,7 +174,10 @@ void main() {
       if (call.method == 'checkConfig') {
         final config = jsonDecode(call.arguments as String);
         expect(config['inbounds'].first['type'], 'tun');
-        expect(config['route']['rule_set'].first['type'], 'local');
+        expect(
+          config['route']['rule_set'].first['initial_path'],
+          'rule-sets/geosite-cn.srs',
+        );
         final outs = config['outbounds'] as List;
         final i = outs.indexWhere((n) => n['server'] == 'bad.example');
         if (i >= 0) {

@@ -74,7 +74,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 val config = call.arguments as String
                 val context = activity.applicationContext
                 kernelThread.execute {
-                    // checkConfig 在构造路由时就读取本机名单，不启动服务，也不会抢占 VPN。
+                    // 只构造配置，不启动服务或触发名单更新。
                     try {
                         setupLibbox(context)
                     } catch (e: Exception) {

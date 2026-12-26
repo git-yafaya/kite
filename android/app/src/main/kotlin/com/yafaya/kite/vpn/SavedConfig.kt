@@ -27,21 +27,35 @@ internal class SavedConfig(directory: File) {
         namesFile.delete()
     }
 
-    /** 0.1.0 只保存过内核配置。保留原来的节点、选择、模式和自定义规则。 */
+    /** 磁贴和开机连接可能早于 Flutter 启动，旧配置也要带有离线名单和更新地址。 */
     fun upgrade(readOldNodes: () -> String) {
-        if (!exists || namesFile.exists()) return
+        if (!exists) return
         val json = JSONObject(config)
         val route = json.getJSONObject("route")
         val sets = route.getJSONArray("rule_set")
+        if (sets.getJSONObject(0).has("initial_path")) return
         for (i in 0 until sets.length()) {
             val set = sets.getJSONObject(i)
             val tag = set.getString("tag")
-            if (tag != "geosite-cn" && tag != "geoip-cn") continue
-            set.put("type", "local").put("path", "$RULE_SETS/$tag.srs").remove("url")
+            val source = when (tag) {
+                "geosite-cn", "geosite-category-ads-all" -> "sing-geosite"
+                "geoip-cn" -> "sing-geoip"
+                else -> continue
+            }
+            set.remove("path")
+            set.put("type", "remote")
+                .put("initial_path", "$RULE_SETS/$tag.srs")
+                .put("url", "https://raw.githubusercontent.com/SagerNet/$source/rule-set/$tag.srs")
+                .put("http_client", JSONObject().put("detour", "proxy"))
+                .put("update_interval", "1d")
         }
+        if (namesFile.exists()) {
+            configFile.writeText(json.toString())
+            return
+        }
+        // 0.1.0 还没有节点名称文件，配置里有旧的 HTTP 客户端和空 direct 引用。
         route.remove("default_http_client")
         json.remove("http_clients")
-        // 旧版磁贴直接读取已生成的配置，也要去掉指向空 direct 的拨号引用。
         val outbounds = json.getJSONArray("outbounds")
         for (i in 0 until outbounds.length()) {
             val outbound = outbounds.getJSONObject(i)
@@ -57,10 +71,14 @@ internal class SavedConfig(directory: File) {
     }
 }
 
-/** 仅升级旧数据时读取 shared_preferences 的旧版 Android 存储。 */
+// 两个入口都在主线程。进程内新保存的配置由 Flutter 按当前格式生成，无需每次重载都解析。
+private var checkedSavedConfig = false
+
 internal fun Context.upgradeSavedConfig() {
+    if (checkedSavedConfig) return
     SavedConfig(filesDir).upgrade {
         getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             .getString("flutter.nodes", "[]")!!
     }
+    checkedSavedConfig = true
 }

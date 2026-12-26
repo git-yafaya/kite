@@ -161,7 +161,7 @@ void main() {
     );
     const ads = 'geosite-category-ads-all';
     List<Object?> ruleSets(Map<String, dynamic> config) => [
-      for (final set in config['route']['rule_set']) set['path'],
+      for (final set in config['route']['rule_set']) set['initial_path'],
     ];
     final off = config(blockAds: false);
     expect(ruleSets(off), [
@@ -182,6 +182,36 @@ void main() {
         lessThan(index),
       );
       expect(index, lessThan(list.length - 1));
+    }
+  });
+
+  test('分流名单先用本地文件，运行期间经代理从对应仓库更新并缓存', () {
+    for (final mode in RouteMode.values) {
+      final config = buildConfig(
+        nodes: parseNodes('hy2://demo@node.example'),
+        selected: autoTag,
+        mode: mode,
+        clashAddress: '127.0.0.1:9797',
+        clashSecret: 'sample',
+        blockAds: true,
+      );
+      expect(config['experimental']['cache_file']['enabled'], isTrue);
+      final sets = config['route']['rule_set'] as List;
+      expect(sets, hasLength(3));
+      for (final set in sets) {
+        final tag = set['tag'];
+        final source = tag == 'geoip-cn' ? 'sing-geoip' : 'sing-geosite';
+        expect(set['type'], 'remote');
+        expect(set['format'], 'binary');
+        expect(set['initial_path'], 'rule-sets/$tag.srs');
+        expect(
+          set['url'],
+          'https://raw.githubusercontent.com/SagerNet/$source/rule-set/$tag.srs',
+        );
+        expect(set['http_client'], {'detour': proxyTag});
+        expect(set['update_interval'], '1d');
+        expect(set.containsKey('path'), isFalse);
+      }
     }
   });
 

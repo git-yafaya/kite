@@ -31,7 +31,7 @@ const directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
 
-/// 随安装包附带的名单, 安卓端启动内核前放进工作目录的 rule-sets/.
+/// 首次启动即使不能访问上游也使用随包名单。后续热更新和缓存由 libbox 负责。
 const _geositeCn = 'geosite-cn';
 const _geoipCn = 'geoip-cn';
 const _geositeAds = 'geosite-category-ads-all';
@@ -155,12 +155,7 @@ Map<String, dynamic> buildConfig({
       ],
       'rule_set': [
         for (final tag in [_geositeCn, _geoipCn, if (blockAds) _geositeAds])
-          {
-            'type': 'local',
-            'tag': tag,
-            'format': 'binary',
-            'path': 'rule-sets/$tag.srs',
-          },
+          _ruleSet(tag),
       ],
       'final': proxyTag,
       'auto_detect_interface': true,
@@ -174,6 +169,19 @@ Map<String, dynamic> buildConfig({
         'default_mode': mode.clashName,
       },
     },
+  };
+}
+
+Map<String, dynamic> _ruleSet(String tag) {
+  final repo = tag == _geoipCn ? 'sing-geoip' : 'sing-geosite';
+  return {
+    'type': 'remote',
+    'tag': tag,
+    'format': 'binary',
+    'initial_path': 'rule-sets/$tag.srs',
+    'url': 'https://raw.githubusercontent.com/SagerNet/$repo/rule-set/$tag.srs',
+    'http_client': {'detour': proxyTag},
+    'update_interval': '1d',
   };
 }
 

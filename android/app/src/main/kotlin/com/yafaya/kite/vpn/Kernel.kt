@@ -33,7 +33,7 @@ fun setupLibbox(context: Context) {
     libboxReady = true
 }
 
-/** 内核只能读普通文件. 每次都覆盖, 升级 App 后用上新名单. */
+/** 内核从普通文件读取随包名单。独立的下载缓存由内核管理。 */
 private fun copyRuleSets(context: Context) {
     val directory = File(context.filesDir, RULE_SETS).apply { mkdirs() }
     for (name in context.assets.list(RULE_SETS)!!) {
