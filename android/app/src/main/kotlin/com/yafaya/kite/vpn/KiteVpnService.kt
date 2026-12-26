@@ -14,33 +14,16 @@ import io.nekohasekai.libbox.RoutePrefixIterator
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TunOptions
 import org.json.JSONObject
-import java.io.File
 
 class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     companion object {
         private const val ACTION_START = "com.yafaya.kite.START"
         private const val ACTION_STOP = "com.yafaya.kite.STOP"
 
-        private fun configFile(context: Context) = File(context.filesDir, "kite-config.json")
-
-        /** 节点 id 到名称, 通知和控制中心开关显示用; 内核配置里只有 id. */
-        private fun namesFile(context: Context) = File(context.filesDir, "kite-node-names.json")
-
-        fun hasSavedConfig(context: Context) = configFile(context).exists()
-
-        /** 保存下次启动用的配置. */
-        fun saveConfig(context: Context, config: String, nodeNames: String) {
-            configFile(context).writeText(config)
-            namesFile(context).writeText(nodeNames)
-        }
-
-        fun clearConfig(context: Context) {
-            configFile(context).delete()
-            namesFile(context).delete()
-        }
+        fun hasSavedConfig(context: Context) = SavedConfig(context.filesDir).exists
 
         fun start(context: Context, config: String, nodeNames: String) {
-            saveConfig(context, config, nodeNames)
+            SavedConfig(context.filesDir).save(config, nodeNames)
             startSaved(context)
         }
 
@@ -63,22 +46,18 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
-            // 保存配置也在主线程, 在这里读不会读到写了一半的文件
-            ACTION_START -> startKernel(configFile(this).readText(), readNodeNames())
+            ACTION_START -> {
+                // 升级后可能先点磁贴，Flutter 还没有运行。
+                upgradeSavedConfig()
+                val saved = SavedConfig(filesDir)
+                startKernel(saved.config, saved.nodeNames)
+            }
             ACTION_STOP -> stopKernel()
         }
         return START_NOT_STICKY
     }
 
     override fun onRevoke() = stopKernel()
-
-    /** 从 0.1.0 升级上来时还没有这个文件, 在 App 里连接一次就会写入. */
-    private fun readNodeNames(): Map<String, String> {
-        val file = namesFile(this)
-        if (!file.exists()) return emptyMap()
-        val json = JSONObject(file.readText())
-        return json.keys().asSequence().associateWith(json::getString)
-    }
 
     private fun startKernel(config: String, nodeNames: Map<String, String>) {
         VpnState.post(VpnStatus.starting)

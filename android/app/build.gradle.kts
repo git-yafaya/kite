@@ -61,4 +61,7 @@ flutter {
 dependencies {
     // 由 scripts/build_libbox.sh 生成
     implementation(files("libs/libbox.aar"))
+    // 本地 JVM 测试使用真实 JSON 实现，Android SDK 的测试桩不能读写 JSON。
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20261213")
 }

@@ -58,11 +58,11 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 }
             }
             "saveConfig" -> {
-                KiteVpnService.saveConfig(activity, call.argument("config")!!, call.argument("nodeNames")!!)
+                SavedConfig(activity.filesDir).save(call.argument("config")!!, call.argument("nodeNames")!!)
                 result.success(null)
             }
             "clearConfig" -> {
-                KiteVpnService.clearConfig(activity)
+                SavedConfig(activity.filesDir).clear()
                 result.success(null)
             }
             "stop" -> {
@@ -148,6 +148,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        binding.activity.upgradeSavedConfig()
         this.binding = binding
         binding.addActivityResultListener(this)
     }

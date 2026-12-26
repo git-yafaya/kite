@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 val kernelThread = Executors.newSingleThreadExecutor()!!
 
 /** 分流名单: 安装包 assets 和内核工作目录里用同样的路径. */
-private const val RULE_SETS = "rule-sets"
+internal const val RULE_SETS = "rule-sets"
 
 private var libboxReady = false
 
