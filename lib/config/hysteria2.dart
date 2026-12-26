@@ -1,5 +1,7 @@
 // Hysteria2 出站的表单字段, 与 sing-box 出站 JSON 互转. 格式不对时抛 FormatException.
 
+import 'dart:math' show pow;
+
 import 'port.dart';
 
 /// 值即 sing-box 的 obfs.type, none 除外.
@@ -28,7 +30,7 @@ class Hysteria2Fields {
     final obfs = _read<Map<String, dynamic>>(outbound, 'obfs') ?? const {};
     return Hysteria2Fields(
       server: _read<String>(outbound, 'server') ?? '',
-      ports: _formatPorts(outbound),
+      ports: _readPorts(outbound),
       password: _read<String>(outbound, 'password') ?? '',
       sni: _read<String>(tls, 'server_name') ?? '',
       insecure: _read<bool>(tls, 'insecure') ?? false,
@@ -141,7 +143,7 @@ Map<String, dynamic> _parsePorts(String text) {
   };
 }
 
-String _formatPorts(Map<String, dynamic> outbound) {
+String _readPorts(Map<String, dynamic> outbound) {
   // sing-box 允许只有一项的数组直接写成字符串.
   final ranges = switch (outbound['server_ports']) {
     null => const <Object?>[],
@@ -149,6 +151,7 @@ String _formatPorts(Map<String, dynamic> outbound) {
     final Object single => [single],
   };
   if (ranges.isEmpty) return '${_read<int>(outbound, 'server_port') ?? 443}';
+  _checkHopInterval(outbound);
   return [
     for (final range in ranges)
       if (range is! String)
@@ -156,6 +159,62 @@ String _formatPorts(Map<String, dynamic> outbound) {
       else
         _formatRange(range),
   ].join(',');
+}
+
+// sing-quic 只在首次拨号创建跳跃连接时检查间隔。固定端口不用这些字段。
+void _checkHopInterval(Map<String, dynamic> outbound) {
+  final min = _hopNanos(_read<String>(outbound, 'hop_interval'));
+  final max = _hopNanos(_read<String>(outbound, 'hop_interval_max'));
+  if (min == null || max == null || min == 0 && max == 0) return;
+  if (min == 0) {
+    throw const FormatException('设置 hop_interval_max 时也要填写 hop_interval');
+  }
+  if (min < 5 * _nanosPerSecond) {
+    throw const FormatException('端口跳跃间隔 hop_interval 不能小于 5 秒');
+  }
+  if (max != 0 && max < min) {
+    throw const FormatException('hop_interval_max 不能小于 hop_interval');
+  }
+}
+
+// 只为比较间隔换算单位，保留原始 JSON。无法识别的时长格式由 libbox 检查。
+const _nanosPerSecond = 1_000_000_000;
+final _timePart = RegExp(r'(\d*)(?:\.(\d*))?([a-zµμ]+)');
+
+int? _hopNanos(String? text) {
+  if (text == null) return 0;
+  final negative = text.startsWith('-');
+  var offset = negative || text.startsWith('+') ? 1 : 0;
+  if (text.substring(offset) == '0') return 0;
+  var total = 0;
+  while (offset < text.length) {
+    final part = _timePart.matchAsPrefix(text, offset);
+    if (part == null) return null;
+    final unit = switch (part[3]) {
+      'ns' => 1,
+      'us' || 'µs' || 'μs' => 1_000,
+      'ms' => 1_000_000,
+      's' => _nanosPerSecond,
+      'm' => 60 * _nanosPerSecond,
+      'h' => 3600 * _nanosPerSecond,
+      'd' => 86400 * _nanosPerSecond,
+      _ => null,
+    };
+    final whole = part[1]!;
+    final fraction = part[2] ?? '';
+    if (unit == null || whole.isEmpty && fraction.isEmpty) return null;
+    // 与内核一样分开换算，直接用浮点数乘单位会把 1.001s 少算一纳秒。
+    final integer = whole.isEmpty ? 0 : int.tryParse(whole);
+    if (integer == null) return null;
+    total += integer * unit;
+    if (fraction.isNotEmpty) {
+      final digits = int.tryParse(fraction);
+      if (digits == null) return null;
+      total += (digits * (unit / pow(10.0, fraction.length))).truncate();
+    }
+    offset = part.end;
+  }
+  return negative ? -total : total;
 }
 
 String _formatRange(String range) {

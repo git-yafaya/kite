@@ -29,6 +29,53 @@ void main() {
     expect(fields.applyTo(outbound), outbound);
   });
 
+  test('跳跃端口在拨号前拒绝无效间隔，旧节点可转入 JSON 编辑', () {
+    for (final (min, max, field) in [
+      ('1s', null, 'hop_interval'),
+      ('-5s', null, 'hop_interval'),
+      ('4s999ms', null, 'hop_interval'),
+      ('4.999999999s', '10s', 'hop_interval'),
+      (null, '15s', 'hop_interval_max'),
+      ('0s', '10s', 'hop_interval_max'),
+      ('1m30s', '89s', 'hop_interval_max'),
+    ]) {
+      expect(
+        () => Hysteria2Fields.fromOutbound({
+          ...outbound,
+          'server_ports': '443:443',
+          'hop_interval': ?min,
+          'hop_interval_max': ?max,
+        }),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            '字段',
+            contains(field),
+          ),
+        ),
+        reason: '$min / $max',
+      );
+    }
+  });
+
+  test('保留内核支持的默认值、复合间隔和单位，固定端口不受间隔限制', () {
+    for (final (min, max) in [
+      ('0', null),
+      ('0s', '0s'),
+      ('5s', '0s'),
+      ('5000ms', '5.0s'),
+      ('1.001s3.999s', '5s'),
+      ('4s999ms1000us', '1m30s'),
+      ('1m30s', '1d'),
+    ]) {
+      final raw = {...outbound, 'hop_interval': min, 'hop_interval_max': ?max};
+      expect(Hysteria2Fields.fromOutbound(raw).applyTo(raw), raw);
+    }
+    final single = {...outbound, 'server_port': 443, 'hop_interval': '1s'}
+      ..remove('server_ports');
+    expect(Hysteria2Fields.fromOutbound(single).applyTo(single), single);
+  });
+
   test('改成单端口并关闭混淆后, 旧字段被清掉', () {
     const fields = Hysteria2Fields(server: 'y.com', ports: '8443');
     final result = fields.applyTo(outbound);

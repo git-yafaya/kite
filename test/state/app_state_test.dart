@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/config/hysteria2.dart';
 import 'package:kite/config/node.dart';
 import 'package:kite/config/singbox_config.dart';
 import 'package:kite/config/site_rule.dart';
@@ -300,6 +301,38 @@ void main() {
     expect(launchJson(calls.single), contains('"server_port":443'));
     await state.connect();
     expect(calls.last.method, 'start');
+  });
+
+  test('固定端口改成跳跃范围时检查保留的间隔，失败不改节点和启动配置', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText(
+      '{"type":"hysteria2","tag":"PortLab","server":"node.example",'
+      '"server_port":443,"tls":{"enabled":true},"hop_interval":"1s"}',
+    );
+    calls.clear();
+    final old = state.nodes.single;
+    const fields = Hysteria2Fields(
+      server: 'node.example',
+      ports: '443,8000-8100',
+    );
+    final edited = Node(
+      id: old.id,
+      name: old.name,
+      outbound: fields.applyTo(old.outbound),
+    );
+    await expectLater(
+      state.saveNode(edited),
+      throwsA(
+        isA<FormatException>().having(
+          (e) => e.message,
+          '节点与字段',
+          allOf(contains('PortLab'), contains('hop_interval')),
+        ),
+      ),
+    );
+    expect(state.nodes.single, same(old));
+    expect(calls, isEmpty);
   });
 
   test('两个旧坏节点能逐个删除，修好前不写磁贴、不重载', () async {
