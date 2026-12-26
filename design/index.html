@@ -162,7 +162,7 @@ button.card .card-head { height: 21px; }
 .sub-head .ic { width: 20px; height: 20px; }
 .sub-head + .grid { margin-top: 0; }
 
-/* 首页还没有节点时的画面. 颜色都从种子色推导 */
+/* 首页还没有配置时的画面. 颜色都从种子色推导 */
 .welcome { height: 100%; display: flex; flex-direction: column; padding-bottom: 100px; }
 .sky { position: relative; flex: 1; min-height: 360px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; background: var(--tint); }
 .sky svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -312,8 +312,8 @@ button.card .card-head { height: 21px; }
             <path class="string" d="M271 235C262 392 190 508 92 572"/>
             <g class="flyer" transform="translate(130 150) scale(9)"><path class="sail" d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73Z"/><path d="M22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></g>
           </svg>
-          <h2>还没有节点</h2>
-          <button class="btn fill" data-act="import">添加节点</button>
+          <h2>还没有配置</h2>
+          <button class="btn fill" data-act="import">添加订阅或节点</button>
         </div>
       </div>
     </section>
@@ -325,7 +325,7 @@ button.card .card-head { height: 21px; }
           <h1>配置</h1>
           <button class="icon-btn" data-act="testExits" id="exitBtn" aria-label="测出口 IP" title="测出口 IP"></button>
           <button class="icon-btn" data-act="testDelays" id="delayBtn" aria-label="测延迟" title="测延迟"></button>
-          <button class="icon-btn" data-act="import" aria-label="添加节点" title="添加节点"><svg class="ic"><use href="#i-add"/></svg></button>
+          <button class="icon-btn" data-act="import" aria-label="添加订阅或节点" title="添加订阅或节点"><svg class="ic"><use href="#i-add"/></svg></button>
         </div>
         <button class="card auto" data-act="select" data-id="auto" id="autoCard">自动<span class="ellipsis" id="autoPick"></span></button>
         <div class="grid" id="ownNodes"></div>
@@ -407,10 +407,10 @@ button.card .card-head { height: 21px; }
     </div>
   </section>
 
-  <!-- 添加节点 -->
-  <div class="scrim" id="importDialog"><div class="dialog" role="dialog" aria-label="添加节点">
-    <h2>添加节点</h2>
-    <textarea id="importText" placeholder="分享链接、订阅地址或 JSON" spellcheck="false"></textarea>
+  <!-- 添加订阅或节点 -->
+  <div class="scrim" id="importDialog"><div class="dialog" role="dialog" aria-label="添加订阅或节点">
+    <h2>添加订阅或节点</h2>
+    <textarea id="importText" placeholder="粘贴订阅地址、分享链接或 JSON" spellcheck="false"></textarea>
     <p id="importError" hidden></p>
     <div class="actions"><button class="btn" data-act="manual">手动填写</button><button class="btn fill" data-act="doImport">导入</button></div>
   </div></div>
@@ -635,7 +635,7 @@ setInterval(() => {
   renderLogs();
 }, 1000);
 
-all('.empty').forEach(e => e.innerHTML = `<svg class="kite" viewBox="0 0 24 24"><path d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73ZM22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></svg><span>还没有节点</span><button class="btn fill" data-act="import">添加节点</button>`);
+all('.empty').forEach(e => e.innerHTML = `<svg class="kite" viewBox="0 0 24 24"><path d="M22.12 2.94L21.33 12.09 9.36 15.7 12.97 3.73ZM22.12 2.94L9.36 15.7M12.97 3.73L21.33 12.09M9.36 15.7C8 17.06 9.23 18.64 7.64 20.18C5.8 22.08 4.26 18.29 1.88 20.67"/></svg><span>还没有配置</span><button class="btn fill" data-act="import">添加订阅或节点</button>`);
 // 窗口比手机矮时整体缩小
 const fit = () => phone.style.zoom = Math.min(1, (innerHeight - 90) / 930);
 addEventListener('resize', fit); fit();
