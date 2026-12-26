@@ -15,6 +15,12 @@ enum RouteMode {
   final String clashName;
 }
 
+/// 哪些应用走代理.
+enum AppScope { all, include, exclude }
+
+/// Kite 自己始终在 "仅选中" 名单里: 名单为空时内核会当成不限制, 变成全部走代理.
+const _ownPackage = 'com.yafaya.kite';
+
 const _directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
@@ -23,12 +29,14 @@ const _geositeCn = 'geosite-cn';
 const _geoipCn = 'geoip-cn';
 const _ruleSetBase = 'https://raw.githubusercontent.com/SagerNet';
 
-/// [nodes] 不能为空. [selected] 是节点 id 或 [autoTag].
+/// [nodes] 不能为空. [selected] 是节点 id 或 [autoTag]. [scopedApps] 是 [appScope] 针对的包名.
 Map<String, dynamic> buildConfig({
   required List<Node> nodes,
   required String selected,
   required String clashAddress,
   required String clashSecret,
+  AppScope appScope = AppScope.all,
+  Set<String> scopedApps = const {},
 }) {
   final nodeTags = [for (final node in nodes) node.id];
   final globalMode = RouteMode.global.clashName;
@@ -61,6 +69,9 @@ Map<String, dynamic> buildConfig({
         // 保留 IPv6 地址, 让 IPv6 流量也进 tun, 不从系统网络泄漏.
         'address': ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
         'auto_route': true,
+        if (appScope == AppScope.include)
+          'include_package': [_ownPackage, ...scopedApps],
+        if (appScope == AppScope.exclude) 'exclude_package': [...scopedApps],
       },
     ],
     'outbounds': [

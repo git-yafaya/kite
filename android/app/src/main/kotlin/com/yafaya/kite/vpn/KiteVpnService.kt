@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
@@ -160,14 +161,23 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
             // RouteRange 是内核算好的、已扣除排除网段的路由
             options.inet4RouteRange.forEach { builder.addRoute(it.address(), it.prefix()) }
             options.inet6RouteRange.forEach { builder.addRoute(it.address(), it.prefix()) }
-            options.includePackage.forEach { builder.addAllowedApplication(it) }
-            options.excludePackage.forEach { builder.addDisallowedApplication(it) }
+            options.includePackage.forEach { ifInstalled(it, builder::addAllowedApplication) }
+            options.excludePackage.forEach { ifInstalled(it, builder::addDisallowedApplication) }
         }
         val pfd = checkNotNull(builder.establish()) { "VPN permission missing or revoked" }
         // 重载时内核会再次 openTun, 新接口建好后再关旧的, VPN 不会中断
         tun?.close()
         tun = pfd
         return pfd.fd
+    }
+
+    /** 名单里的应用可能在选过之后被卸载, 系统文档说这时会抛异常 (安卓 16 实测直接忽略), 跳过它, 不让整个连接失败. */
+    private fun ifInstalled(packageName: String, add: (String) -> Unit) {
+        try {
+            add(packageName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.w("Kite", "skip uninstalled app $packageName", e)
+        }
     }
 
     // ---- CommandServerHandler: 内核发来的控制请求 ----

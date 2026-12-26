@@ -120,6 +120,39 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('分应用: 重新加载后保留, 连接中只在真的有变化时重载', () async {
+    // started 之后会访问 clash_api, 这里给一个只会空回应的假服务.
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    server.listen((request) async {
+      if (request.uri.path == '/proxies/auto') {
+        request.response.write('{"now":"x"}');
+      }
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    await state.setAppScope(AppScope.include, {'a'});
+    expect(calls, isEmpty);
+
+    statusSink.success('started');
+    await pumpEventQueue();
+    await state.setAppScope(AppScope.include, {'a'});
+    expect(calls, isEmpty);
+    await state.setAppScope(AppScope.include, {'a', 'b'});
+    final config = jsonDecode(calls.single.arguments as String) as Map;
+    expect(config['inbounds'].single['include_package'], contains('b'));
+    await state.setAppScope(AppScope.all, {'a', 'b'});
+    await state.setAppScope(AppScope.all, {'a'});
+    expect(calls, hasLength(2));
+
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.appScope, AppScope.all);
+    expect(reloaded.scopedApps, {'a'});
+  });
+
   test('连接时把完整配置交给内核', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');

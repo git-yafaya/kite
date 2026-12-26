@@ -11,10 +11,12 @@ import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
 import '../config/subscription.dart';
 import '../core/clash_api.dart';
+import '../core/installed_apps.dart';
 import '../core/subscription_client.dart';
 import '../core/vpn_channel.dart';
 
 export '../core/clash_api.dart' show Traffic;
+export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/vpn_channel.dart' show VpnStatus;
 
@@ -29,6 +31,8 @@ const _nodesKey = 'nodes';
 const _subscriptionsKey = 'subscriptions';
 const _selectedKey = 'selected';
 const _modeKey = 'mode';
+const _appScopeKey = 'app_scope';
+const _scopedAppsKey = 'scoped_apps';
 const _appearanceKey = 'appearance';
 const _secretKey = 'clash_secret';
 
@@ -48,6 +52,10 @@ class AppState extends ChangeNotifier {
       _mode = RouteMode.values.byName(
         _prefs.getString(_modeKey) ?? RouteMode.rule.name,
       ),
+      _appScope = AppScope.values.byName(
+        _prefs.getString(_appScopeKey) ?? AppScope.all.name,
+      ),
+      _scopedApps = {...?_prefs.getStringList(_scopedAppsKey)},
       _appearance = ValueNotifier(
         Appearance.values.byName(
           _prefs.getString(_appearanceKey) ?? Appearance.system.name,
@@ -80,6 +88,9 @@ class AppState extends ChangeNotifier {
   final _refreshing = <String>{};
   String _selected;
   RouteMode _mode;
+  final _installedApps = InstalledApps();
+  AppScope _appScope;
+  Set<String> _scopedApps;
   final ValueNotifier<Appearance> _appearance;
   VpnStatus _status = VpnStatus.stopped;
 
@@ -100,6 +111,11 @@ class AppState extends ChangeNotifier {
   String get selected => _selected;
   RouteMode get mode => _mode;
   VpnStatus get status => _status;
+
+  AppScope get appScope => _appScope;
+
+  /// [appScope] 针对的应用包名.
+  Set<String> get scopedApps => _scopedApps;
 
   /// 单独通知, 免得每秒的网速更新连带重建整个 App.
   ValueListenable<Appearance> get appearance => _appearance;
@@ -125,6 +141,8 @@ class AppState extends ChangeNotifier {
         selected: _selected,
         clashAddress: _clashAddress,
         clashSecret: _api.secret,
+        appScope: _appScope,
+        scopedApps: _scopedApps,
       ),
     ),
   );
@@ -136,6 +154,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _prefs.setString(_modeKey, mode.name);
     if (_status == VpnStatus.started) await _api.setMode(mode.clashName);
+  }
+
+  Future<List<InstalledApp>> installedApps() => _installedApps.list();
+
+  Future<Uint8List> appIcon(String package) => _installedApps.icon(package);
+
+  Future<void> setAppScope(AppScope scope, Set<String> apps) async {
+    final sameApps = setEquals(apps, _scopedApps);
+    if (scope == _appScope && sameApps) return;
+    // 一直是 "全部" 时名单不起作用, 不用重载内核.
+    final reload =
+        _status == VpnStatus.started &&
+        (scope != _appScope || scope != AppScope.all);
+    _appScope = scope;
+    _scopedApps = apps;
+    notifyListeners();
+    await _prefs.setString(_appScopeKey, scope.name);
+    await _prefs.setStringList(_scopedAppsKey, [...apps]);
+    if (reload) await connect();
   }
 
   Future<void> setAppearance(Appearance appearance) {
