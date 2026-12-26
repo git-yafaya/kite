@@ -242,6 +242,75 @@ void main() {
     expect(calls.single.arguments, isNull);
   });
 
+  /// 假 clash_api, 每次测延迟都等 [gate] 完成才回应.
+  Future<void> serveDelays(Future<void> gate) async {
+    final server = await HttpServer.bind('127.0.0.1', 9797);
+    server.listen((request) async {
+      if (request.uri.path.endsWith('/delay')) {
+        await gate;
+        request.response.write('{"delay":42}');
+      } else if (request.uri.path == '/proxies/auto') {
+        request.response.write('{"now":"x"}');
+      }
+      await request.response.close();
+    });
+    addTearDown(() => server.close(force: true));
+  }
+
+  test('未连接时同时测延迟和出口, 共用一个测试内核, 都测完才关, 连接后结果保留', () async {
+    final gate = Completer<void>();
+    await serveDelays(gate.future);
+    final state = await AppState.load();
+    await pumpEventQueue();
+    await state.importText('hy2://a@x.com');
+    final id = state.nodes.single.id;
+    calls.clear();
+
+    final delays = state.testDelays();
+    // 9798 端口没有服务, 出口很快以失败结束.
+    await state.testExits();
+    expect(state.exits, {id: null});
+    expect([for (final call in calls) call.method], ['startTest']);
+    final config = jsonDecode(calls.single.arguments as String) as Map;
+    expect(config['inbounds'].single['type'], 'mixed');
+
+    gate.complete();
+    await delays;
+    expect(state.delays, {id: 42});
+    expect([for (final call in calls) call.method], ['startTest', 'stopTest']);
+
+    statusSink.success('starting');
+    await pumpEventQueue();
+    expect(state.delays, {id: 42});
+    await state.saveNode(state.nodes.single);
+    expect(state.delays, isEmpty);
+    state.dispose();
+  });
+
+  test('测到一半点了连接, 这次的结果作废; 已连接时直接用现有内核', () async {
+    final gate = Completer<void>();
+    await serveDelays(gate.future);
+    final state = await AppState.load();
+    await pumpEventQueue();
+    await state.importText('hy2://a@x.com');
+    calls.clear();
+
+    final interrupted = state.testDelays();
+    await pumpEventQueue();
+    statusSink.success('started');
+    await pumpEventQueue();
+    gate.complete();
+    await interrupted;
+    expect(state.delays, isEmpty);
+    expect(state.testing, isFalse);
+
+    calls.clear();
+    await state.testDelays();
+    expect(state.delays, {state.nodes.single.id: 42});
+    expect(calls, isEmpty);
+    state.dispose();
+  });
+
   for (final stopEarly in [false, true]) {
     test('启动后${stopEarly ? '马上停止, 不' : ''}订阅流量', () async {
       final server = await HttpServer.bind('127.0.0.1', 9797);

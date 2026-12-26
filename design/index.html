@@ -567,8 +567,9 @@ function render() {
   // 配置
   $('exitBtn').innerHTML = state.exiting ? '<span class="spin"></span>' : icon('public');
   $('delayBtn').innerHTML = state.testing ? '<span class="spin"></span>' : icon('bolt');
-  $('exitBtn').disabled = state.exiting;
-  $('delayBtn').disabled = $('currentDelay').disabled = state.testing;
+  const busy = vpn === 'starting' || vpn === 'stopping';
+  $('exitBtn').disabled = busy || state.exiting;
+  $('delayBtn').disabled = $('currentDelay').disabled = busy || state.testing;
   const row = (id, name, detail, tested, edit) => `<div class="node ${id === selected ? 'on' : ''}">
     <button class="hit" data-act="select" data-id="${id}" aria-label="${esc(name)}" aria-pressed="${id === selected}"></button>
     <div class="text"><b class="ellipsis">${esc(name)}</b><small class="ellipsis">${detail}</small></div>
@@ -656,11 +657,10 @@ const snack = text => { $('snack').textContent = text; $('snack').classList.add(
 const ask = (name, done) => { $('confirmTitle').textContent = `删除「${name}」？`; onConfirm = done; open('confirmDialog'); };
 const later = (ms, fn) => setTimeout(() => { fn(); render(); }, ms);
 const dropGone = () => { if (state.selected !== 'auto' && !state.nodes.some(n => n.id === state.selected)) state.selected = 'auto'; if (!state.nodes.length) disconnect(); };
-const disconnect = () => Object.assign(state, { vpn: 'off', delays: {}, exits: {}, testing: false, exiting: false, traffic: [], logs: [], flows: [] });
+const disconnect = () => Object.assign(state, { vpn: 'off', testing: false, exiting: false, traffic: [], logs: [], flows: [] });
 
-/** 逐个出结果, 断开后丢弃. */
+/** 逐个出结果, 没连接也能测. */
 function runTest(flag, result, read) {
-  if (state.vpn !== 'on') return snack('请先在首页连接，再测试节点');
   state[flag] = true; state[result] = {};
   const target = state[result];
   state.nodes.forEach((n, i) => later(400 + i * 250, () => target[n.id] = read(n)));

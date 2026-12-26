@@ -102,8 +102,6 @@ interface PlatformDefaults : PlatformInterface {
     override fun createBridge(options: BridgeOptions): BridgeSession = unsupported("bridge")
 }
 
-private fun unsupported(feature: String): Nothing = throw UnsupportedOperationException("kite: $feature is not supported")
-
 private fun interfaceType(caps: NetworkCapabilities) = when {
     caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
     caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular

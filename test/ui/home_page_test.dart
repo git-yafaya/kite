@@ -16,9 +16,11 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       const MethodChannel('kite/vpn'),
-      (call) async => call.method == 'start'
-          ? throw PlatformException(code: 'denied', message: '未授权')
-          : null,
+      (call) async => switch (call.method) {
+        'start' => throw PlatformException(code: 'denied', message: '未授权'),
+        'startTest' => throw PlatformException(code: 'x', message: '端口被占用'),
+        _ => null,
+      },
     );
     messenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),
@@ -51,7 +53,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('测延迟'));
     await tester.pumpAndSettle();
-    expect(find.text('请先在首页连接，再测试节点'), findsOneWidget);
+    expect(find.text('测试失败：端口被占用'), findsOneWidget);
     await tester.tap(find.text('hk'));
     await tester.pumpAndSettle();
     expect(state.selected, state.nodes.single.id);

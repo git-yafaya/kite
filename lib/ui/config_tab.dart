@@ -30,7 +30,9 @@ class ConfigTab extends StatelessWidget {
         if (node.subscriptionId == subscriptionId) _nodeRow(context, node),
     ];
     final own = rowsOf(null);
-    final connected = state.status == VpnStatus.started;
+    // 正在连接或断开时内核在切换, 等一下才能测.
+    final canTest =
+        state.status == VpnStatus.started || state.status == VpnStatus.stopped;
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -43,17 +45,17 @@ class ConfigTab extends StatelessWidget {
                   tooltip: '测出口 IP',
                   icon: Icons.public_rounded,
                   running: state.testingExits,
-                  onPressed: connected
-                      ? state.testExits
-                      : () => showConnectFirst(context),
+                  onPressed: canTest
+                      ? () => showTestError(context, state.testExits())
+                      : null,
                 ),
                 _TestButton(
                   tooltip: '测延迟',
                   icon: Icons.bolt_rounded,
                   running: state.testing,
-                  onPressed: connected
-                      ? state.testDelays
-                      : () => showConnectFirst(context),
+                  onPressed: canTest
+                      ? () => showTestError(context, state.testDelays())
+                      : null,
                 ),
                 IconButton(
                   tooltip: '添加订阅或节点',
@@ -153,7 +155,7 @@ class _TestButton extends StatelessWidget {
   final String tooltip;
   final IconData icon;
   final bool running;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => IconButton(

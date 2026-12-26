@@ -108,6 +108,11 @@ class AppState extends ChangeNotifier {
 
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
   int _statusRevision = 0;
+
+  /// 状态或节点每次变化加一, 正在进行的测试随之作废.
+  int _testRevision = 0;
+  int _testKernelUsers = 0;
+  late Future<void> _testKernel;
   List<Traffic> _trafficHistory = const [];
   String? _autoPick;
   bool _testing = false;
@@ -320,45 +325,85 @@ class AppState extends ChangeNotifier {
     ]);
   }
 
+  /// 内核启动失败时抛 PlatformException.
   Future<void> testDelays() async {
     _testing = true;
     _delays.clear();
     notifyListeners();
+    final revision = _testRevision;
     try {
-      await Future.wait([
-        for (final node in _nodes)
-          _api.delay(node.id).then((delay) {
-            _delays[node.id] = delay;
-            notifyListeners();
-          }),
-      ]);
-      _autoPick = await _api.selected(autoTag);
+      await _withKernel(() async {
+        await Future.wait([
+          for (final node in _nodes)
+            _api.delay(node.id).then((delay) {
+              if (revision != _testRevision) return;
+              _delays[node.id] = delay;
+              notifyListeners();
+            }),
+        ]);
+        if (_status == VpnStatus.started) {
+          _autoPick = await _api.selected(autoTag);
+        }
+      });
+    } catch (_) {
+      // 测到一半换了内核或节点, 失败是意料之中的.
+      if (revision == _testRevision) rethrow;
     } finally {
       _testing = false;
       notifyListeners();
     }
   }
 
+  /// 内核启动失败时抛 PlatformException.
   Future<void> testExits() async {
     _testingExits = true;
     _exits.clear();
     notifyListeners();
-    final revision = _statusRevision;
-    await Future.wait([
-      for (final node in _nodes)
-        fetchExitIp(
-          proxyPort: exitProxyPort,
-          user: node.id,
-          password: _api.secret,
-        ).then((exit) {
-          // 测到一半断开了, 失败不是节点的问题.
-          if (revision != _statusRevision) return;
-          _exits[node.id] = exit;
-          notifyListeners();
-        }),
-    ]);
-    _testingExits = false;
-    notifyListeners();
+    final revision = _testRevision;
+    try {
+      await _withKernel(
+        () => Future.wait([
+          for (final node in _nodes)
+            fetchExitIp(
+              proxyPort: exitProxyPort,
+              user: node.id,
+              password: _api.secret,
+            ).then((exit) {
+              // 测到一半换了内核或节点, 失败不是节点的问题.
+              if (revision != _testRevision) return;
+              _exits[node.id] = exit;
+              notifyListeners();
+            }),
+        ]),
+      );
+    } catch (_) {
+      if (revision == _testRevision) rethrow;
+    } finally {
+      _testingExits = false;
+      notifyListeners();
+    }
+  }
+
+  /// 已连接时直接用 VPN 的内核, 否则临时启动一个, 同时进行的测试共用, 都测完就关.
+  Future<void> _withKernel(Future<void> Function() test) async {
+    if (_status == VpnStatus.started) return test();
+    if (_testKernelUsers++ == 0) {
+      _testKernel = _vpn.startTest(
+        jsonEncode(
+          buildTestConfig(
+            nodes: _nodes,
+            clashAddress: _clashAddress,
+            clashSecret: _api.secret,
+          ),
+        ),
+      );
+    }
+    try {
+      await _testKernel;
+      await test();
+    } finally {
+      if (--_testKernelUsers == 0) await _vpn.stopTest();
+    }
   }
 
   Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
@@ -384,6 +429,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> _updateNodes(List<Node> nodes) async {
     _nodes = nodes;
+    _testRevision++;
+    _delays.clear();
+    _exits.clear();
     if (_selected != autoTag && !nodes.any((node) => node.id == _selected)) {
       _selected = autoTag;
       await _prefs.setString(_selectedKey, autoTag);
@@ -399,13 +447,12 @@ class AppState extends ChangeNotifier {
   Future<void> _onStatus(VpnStatus status) async {
     _status = status;
     final revision = ++_statusRevision;
+    _testRevision++;
     if (status != VpnStatus.started) {
       unawaited(_trafficSubscription?.cancel());
       _trafficSubscription = null;
       _trafficHistory = const [];
       _autoPick = null;
-      _delays.clear();
-      _exits.clear();
     }
     notifyListeners();
     if (status != VpnStatus.started) return;

@@ -1,4 +1,4 @@
-// 平台通道的 Kotlin 侧: kite/vpn 启停 VPN, 保存配置和查询版本, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
+// 平台通道的 Kotlin 侧: kite/vpn 启停 VPN 和测试内核, 保存配置和查询版本, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
 package com.yafaya.kite.vpn
 
 import android.app.Activity
@@ -35,6 +35,8 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         methodChannel.setMethodCallHandler(null)
         statusChannel.setStreamHandler(null)
+        // 界面没了, 不会再有人来关
+        kernelThread.execute(TestKernel::stop)
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -56,6 +58,19 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             }
             "stop" -> {
                 KiteVpnService.stop(activity)
+                result.success(null)
+            }
+            "startTest" -> {
+                val config = call.arguments as String
+                kernelThread.execute {
+                    val error = runCatching { TestKernel.start(activity.applicationContext, config) }.exceptionOrNull()
+                    activity.runOnUiThread {
+                        if (error == null) result.success(null) else result.error("TEST_FAILED", error.message, null)
+                    }
+                }
+            }
+            "stopTest" -> {
+                kernelThread.execute(TestKernel::stop)
                 result.success(null)
             }
             "versions" -> result.success(

@@ -1,4 +1,4 @@
-// 启停 VPN 的平台通道, Kotlin 侧实现在 android/.../vpn/.
+// 启停 VPN 和测试内核的平台通道, Kotlin 侧实现在 android/.../vpn/.
 import 'package:flutter/services.dart';
 
 /// 名称与 Kotlin 侧发送的字符串一致.
@@ -17,6 +17,13 @@ class VpnChannel {
       _method.invokeMethod('saveConfig', configJson);
 
   Future<void> stop() => _method.invokeMethod('stop');
+
+  /// 启动只用来测节点的内核, 不开启 VPN. 已连接时不能调. 启动失败时抛 PlatformException.
+  /// 之后启动 VPN 会先关掉它.
+  Future<void> startTest(String configJson) =>
+      _method.invokeMethod('startTest', configJson);
+
+  Future<void> stopTest() => _method.invokeMethod('stopTest');
 
   Future<({String app, String core})> versions() async {
     final versions = await _method.invokeMapMethod<String, String>('versions');

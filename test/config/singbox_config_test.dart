@@ -148,4 +148,20 @@ void main() {
     );
     expect(dns.last['rule_set'], isNotNull);
   });
+
+  test('测试用的配置不建 tun, 不下载规则集, 每个节点都能测', () {
+    final nodes = parseNodes('hy2://a@x.com#one\nhy2://b@y.com#two');
+    final config = buildTestConfig(
+      nodes: nodes,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 's',
+    );
+    final ids = [for (final node in nodes) node.id];
+    expect([for (final item in config['inbounds']) item['type']], ['mixed']);
+    expect([for (final out in config['outbounds']) out['tag']], ids);
+    expect(config['route'].containsKey('rule_set'), isFalse);
+    expect([
+      for (final rule in config['route']['rules']) rule['outbound'],
+    ], ids);
+  });
 }

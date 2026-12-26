@@ -14,26 +14,20 @@ import android.util.Log
 import com.yafaya.kite.MainActivity
 import com.yafaya.kite.R
 import io.nekohasekai.libbox.CommandServer
-import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.RoutePrefixIterator
-import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.StringIterator
-import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.Executors
 
-class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
+class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     companion object {
         private const val ACTION_START = "com.yafaya.kite.START"
         private const val ACTION_STOP = "com.yafaya.kite.STOP"
         private const val NOTIFICATION_CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
-
-        private var libboxReady = false
 
         private fun configFile(context: Context) = File(context.filesDir, "kite-config.json")
 
@@ -62,8 +56,6 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
     override val context: Context get() = this
     override val networkMonitor by lazy { DefaultNetworkMonitor(this) }
 
-    // 启停都在这一个线程里排队执行, 不会交错.
-    private val worker = Executors.newSingleThreadExecutor()
     private var commandServer: CommandServer? = null
     // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
     @Volatile private var tun: ParcelFileDescriptor? = null
@@ -79,19 +71,16 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
 
     override fun onRevoke() = stopKernel()
 
-    override fun onDestroy() {
-        worker.shutdown()
-    }
-
     private fun startKernel(config: String) {
         VpnState.post(VpnStatus.starting)
         startForeground(NOTIFICATION_ID, buildNotification())
-        worker.execute {
+        kernelThread.execute {
             // 运行中再次启动 = 用新配置重载, 沿用现有的 CommandServer
             var server = commandServer
             try {
+                TestKernel.stop()
                 if (server == null) {
-                    setupLibbox()
+                    setupLibbox(this)
                     server = Libbox.newCommandServer(this, this)
                     server.start()
                 }
@@ -125,7 +114,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
 
     private fun stopKernel() {
         VpnState.post(VpnStatus.stopping)
-        worker.execute {
+        kernelThread.execute {
             commandServer?.let {
                 it.closeService()
                 it.close()
@@ -141,19 +130,6 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
     private fun closeTun() {
         tun?.close()
         tun = null
-    }
-
-    private fun setupLibbox() {
-        if (libboxReady) return
-        Libbox.setup(SetupOptions().apply {
-            basePath = filesDir.path
-            workingPath = filesDir.path
-            tempPath = cacheDir.path
-            // Android 9 及以上需要, 见 golang/go#68760
-            fixAndroidStack = true
-            logMaxLines = 3000
-        })
-        libboxReady = true
     }
 
     private fun buildNotification(): Notification {
@@ -211,20 +187,6 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
     // ---- CommandServerHandler: 内核发来的控制请求 ----
 
     override fun serviceStop() = stopKernel()
-
-    override fun serviceReload() = throw UnsupportedOperationException("kite: reload is not supported")
-
-    override fun getSystemProxyStatus() = SystemProxyStatus()
-
-    override fun setSystemProxyEnabled(enabled: Boolean) {}
-
-    override fun connectSSHAgent(): Int = throw UnsupportedOperationException("kite: ssh agent is not supported")
-
-    override fun triggerNativeCrash() = throw UnsupportedOperationException("kite: native crash is not supported")
-
-    override fun writeDebugMessage(message: String) {
-        Log.d("Kite", message)
-    }
 }
 
 private inline fun RoutePrefixIterator.forEach(action: (io.nekohasekai.libbox.RoutePrefix) -> Unit) {

@@ -1,4 +1,4 @@
-// 底部提示: 内核启动失败, 订阅更新结果, 测试前要先连接.
+// 底部提示: 内核启动失败, 订阅更新结果, 测试失败.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -9,10 +9,6 @@ void _show(ScaffoldMessengerState messenger, String text) => messenger
   ..clearSnackBars()
   ..showSnackBar(SnackBar(content: Text(text)));
 
-/// 测试节点要经过内核, 没连接时测不了.
-void showConnectFirst(BuildContext context) =>
-    _show(ScaffoldMessenger.of(context), '请先在首页连接，再测试节点');
-
 /// 传 messenger 而不是 context, 这样页面关闭后仍能提示.
 Future<void> showVpnError(
   ScaffoldMessengerState messenger,
@@ -22,6 +18,15 @@ Future<void> showVpnError(
     await action;
   } on PlatformException catch (error) {
     _show(messenger, '连接失败：${error.message}');
+  }
+}
+
+Future<void> showTestError(BuildContext context, Future<void> test) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await test;
+  } on PlatformException catch (error) {
+    _show(messenger, '测试失败：${error.message}');
   }
 }
 

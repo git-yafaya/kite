@@ -63,7 +63,7 @@ Map<String, dynamic> buildConfig({
           'server': '1.1.1.1',
           'detour': proxyTag,
         },
-        {'type': 'https', 'tag': _localDns, 'server': '223.5.5.5'},
+        _localDnsServer,
       ],
       'rules': [
         {'clash_mode': directMode, 'server': _localDns},
@@ -94,16 +94,7 @@ Map<String, dynamic> buildConfig({
           'include_package': [_ownPackage, ...scopedApps],
         if (appScope == AppScope.exclude) 'exclude_package': [...scopedApps],
       },
-      {
-        'type': 'mixed',
-        'tag': exitProxyTag,
-        'listen': '127.0.0.1',
-        'listen_port': exitProxyPort,
-        'users': [
-          for (final tag in nodeTags)
-            {'username': tag, 'password': clashSecret},
-        ],
-      },
+      _exitProxy(nodes, clashSecret),
     ],
     'outbounds': [
       {
@@ -115,13 +106,12 @@ Map<String, dynamic> buildConfig({
         'interrupt_exist_connections': true,
       },
       {'type': 'urltest', 'tag': autoTag, 'outbounds': nodeTags},
-      for (final node in nodes) {...node.outbound, 'tag': node.id},
+      ..._nodeOutbounds(nodes),
       {'type': 'direct', 'tag': directTag},
     ],
     'route': {
       'rules': [
-        for (final tag in nodeTags)
-          {'inbound': exitProxyTag, 'auth_user': tag, 'outbound': tag},
+        ..._exitProxyRules(nodes),
         {'action': 'sniff'},
         {
           'type': 'logical',
@@ -181,3 +171,51 @@ Map<String, dynamic> buildConfig({
     },
   };
 }
+
+/// 未连接时测延迟和出口 IP 用的配置: 只有节点和查出口的入站, 不建 tun, 不加载分流规则.
+Map<String, dynamic> buildTestConfig({
+  required List<Node> nodes,
+  required String clashAddress,
+  required String clashSecret,
+}) => {
+  'dns': {
+    'servers': [_localDnsServer],
+    'strategy': 'ipv4_only',
+  },
+  'inbounds': [_exitProxy(nodes, clashSecret)],
+  'outbounds': _nodeOutbounds(nodes),
+  'route': {
+    'rules': _exitProxyRules(nodes),
+    'auto_detect_interface': true,
+    'default_domain_resolver': _localDns,
+  },
+  'experimental': {
+    'clash_api': {'external_controller': clashAddress, 'secret': clashSecret},
+  },
+};
+
+const _localDnsServer = {
+  'type': 'https',
+  'tag': _localDns,
+  'server': '223.5.5.5',
+};
+
+List<Map<String, dynamic>> _nodeOutbounds(List<Node> nodes) => [
+  for (final node in nodes) {...node.outbound, 'tag': node.id},
+];
+
+/// 查出口 IP 的入站, 用户名是节点 id.
+Map<String, dynamic> _exitProxy(List<Node> nodes, String password) => {
+  'type': 'mixed',
+  'tag': exitProxyTag,
+  'listen': '127.0.0.1',
+  'listen_port': exitProxyPort,
+  'users': [
+    for (final node in nodes) {'username': node.id, 'password': password},
+  ],
+};
+
+List<Map<String, dynamic>> _exitProxyRules(List<Node> nodes) => [
+  for (final node in nodes)
+    {'inbound': exitProxyTag, 'auth_user': node.id, 'outbound': node.id},
+];
