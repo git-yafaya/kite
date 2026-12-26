@@ -413,7 +413,7 @@ button.card .card-head { height: 21px; }
     <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2>关于</h2></div>
     <div class="body stack">
       <div class="card group">
-        <div class="info"><div class="grow">Kite</div><span>0.1.0</span></div>
+        <div class="info"><div class="grow">Kite</div><span>0.2.0</span></div>
         <div class="info"><div class="grow">sing-box 内核</div><span>1.14.11</span></div>
       </div>
       <div class="card group">
@@ -719,9 +719,9 @@ const acts = {
     $('updateValue').textContent = '正在检查';
     later(600, () => {
       $('updateLabel').textContent = '查看新版本';
-      $('updateValue').textContent = '0.2.0';
+      $('updateValue').textContent = '0.3.0';
       $('updateIcon').removeAttribute('hidden');
-      $('newVersion').textContent = '新版 0.2.0';
+      $('newVersion').textContent = '新版 0.3.0';
       b.disabled = false;
     });
   },

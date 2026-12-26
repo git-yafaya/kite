@@ -7,7 +7,7 @@
 - 只在安卓上用, 节点全部自建并通过自建订阅下发, 协议为 Hysteria2 和 VLESS, 需要支持 gecko 混淆 (Hysteria 2.9.2 新增的实验性混淆, 会把 QUIC 握手包切碎).
 - 现成的 App 里, Husi 和 Hiddify 的内核支持 gecko, 但界面不满意, 所以自己做.
 - Bettbox: Flutter + mihomo 内核, GPL-3.0, 目录结构与 FlClash 一致 (`core/` `plugins/` `services/` `setup.dart`), 安卓端自带 VPN 插件.
-- sing-box 也是 GPL-3.0. 自用随意; 如果以后公开发布, 需要连同源码一起以 GPL-3.0 公开.
+- sing-box 也是 GPL-3.0, 所以 Kite 从 0.2.0 起连同源码以 GPL-3.0 公开.
 
 ## 已定的决定
 
