@@ -1,0 +1,13 @@
+<!-- 风筝线框, 用于快捷设置磁贴. 磁贴图标只取形状, 颜色由系统决定. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,2L19,8.3L12,17.5L5,8.3ZM12,2V17.5M5,8.3H19M12,17.5C15.5,19.2 9.2,20.4 13,22"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.6" />
+</vector>

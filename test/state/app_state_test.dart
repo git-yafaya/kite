@@ -123,10 +123,28 @@ void main() {
   test('连接时把完整配置交给内核', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');
+    calls.clear();
     await state.connect();
     expect(calls.single.method, 'start');
     final config = jsonDecode(calls.single.arguments as String) as Map;
     expect(config['inbounds'].single['type'], 'tun');
+  });
+
+  test('未连接时改节点, 磁贴用的配置跟着更新, 删光后清除', () async {
+    final state = await AppState.load();
+    await state.importText('hy2://a@x.com');
+    final id = state.nodes.single.id;
+    expect(calls.single.method, 'saveConfig');
+    final config = jsonDecode(calls.single.arguments as String) as Map;
+    expect(
+      (config['outbounds'] as List).map((out) => out['tag']),
+      contains(id),
+    );
+
+    calls.clear();
+    await state.removeNode(id);
+    expect(calls.single.method, 'saveConfig');
+    expect(calls.single.arguments, isNull);
   });
 
   for (final stopEarly in [false, true]) {

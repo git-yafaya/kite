@@ -21,20 +21,35 @@ import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
+import java.io.File
 import java.util.concurrent.Executors
 
 class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
     companion object {
         private const val ACTION_START = "com.yafaya.kite.START"
         private const val ACTION_STOP = "com.yafaya.kite.STOP"
-        private const val EXTRA_CONFIG = "config"
         private const val NOTIFICATION_CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1
 
         private var libboxReady = false
 
+        private fun configFile(context: Context) = File(context.filesDir, "kite-config.json")
+
+        fun hasSavedConfig(context: Context) = configFile(context).exists()
+
+        /** 保存下次启动用的配置, null 表示清除. */
+        fun saveConfig(context: Context, config: String?) {
+            val file = configFile(context)
+            if (config == null) file.delete() else file.writeText(config)
+        }
+
         fun start(context: Context, config: String) {
-            context.startForegroundService(Intent(context, KiteVpnService::class.java).setAction(ACTION_START).putExtra(EXTRA_CONFIG, config))
+            saveConfig(context, config)
+            startSaved(context)
+        }
+
+        fun startSaved(context: Context) {
+            context.startForegroundService(Intent(context, KiteVpnService::class.java).setAction(ACTION_START))
         }
 
         fun stop(context: Context) {
@@ -53,7 +68,8 @@ class KiteVpnService : VpnService(), PlatformDefaults, CommandServerHandler {
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
-            ACTION_START -> startKernel(intent.getStringExtra(EXTRA_CONFIG)!!)
+            // 保存配置也在主线程, 在这里读不会读到写了一半的文件
+            ACTION_START -> startKernel(configFile(this).readText())
             ACTION_STOP -> stopKernel()
         }
         return START_NOT_STICKY

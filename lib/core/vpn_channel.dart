@@ -12,6 +12,10 @@ class VpnChannel {
   Future<void> start(String configJson) =>
       _method.invokeMethod('start', configJson);
 
+  /// 更新快捷设置磁贴启动时用的配置, null 表示清除. [start] 会自动保存, 不用再调.
+  Future<void> saveConfig(String? configJson) =>
+      _method.invokeMethod('saveConfig', configJson);
+
   Future<void> stop() => _method.invokeMethod('stop');
 
   Future<({String app, String core})> versions() async {

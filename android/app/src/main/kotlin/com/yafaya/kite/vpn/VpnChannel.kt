@@ -1,4 +1,4 @@
-// 平台通道的 Kotlin 侧: kite/vpn 启停 VPN 和查询版本, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
+// 平台通道的 Kotlin 侧: kite/vpn 启停 VPN, 保存配置和查询版本, kite/vpn/status 推送状态. 约定见 lib/core/vpn_channel.dart.
 package com.yafaya.kite.vpn
 
 import android.app.Activity
@@ -49,6 +49,10 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     pendingStart = config to result
                     activity.startActivityForResult(permission, REQUEST_VPN_PERMISSION)
                 }
+            }
+            "saveConfig" -> {
+                KiteVpnService.saveConfig(activity, call.arguments as String?)
+                result.success(null)
             }
             "stop" -> {
                 KiteVpnService.stop(activity)

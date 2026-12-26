@@ -118,14 +118,14 @@ class AppState extends ChangeNotifier {
   Node? get autoPick =>
       _nodes.where((node) => node.id == _autoPick).firstOrNull;
 
-  Future<void> connect() => _vpn.start(
-    jsonEncode(
-      buildConfig(
-        nodes: _nodes,
-        selected: _selected,
-        clashAddress: _clashAddress,
-        clashSecret: _api.secret,
-      ),
+  Future<void> connect() => _vpn.start(_configJson());
+
+  String _configJson() => jsonEncode(
+    buildConfig(
+      nodes: _nodes,
+      selected: _selected,
+      clashAddress: _clashAddress,
+      clashSecret: _api.secret,
     ),
   );
 
@@ -255,6 +255,8 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     await _prefs.setString(_nodesKey, jsonEncode(nodes));
+    // 磁贴不经过 App 直接启动, 它用的节点必须和这里一致, 否则连上后选不中节点.
+    await _vpn.saveConfig(nodes.isEmpty ? null : _configJson());
     if (_status != VpnStatus.started) return;
     // 节点写在内核配置里, 改动后要重载才生效.
     await (nodes.isEmpty ? disconnect() : connect());
