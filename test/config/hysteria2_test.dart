@@ -29,6 +29,31 @@ void main() {
     expect(fields.applyTo(outbound), outbound);
   });
 
+  test('未改端口时保留单端口跳跃和原有端口字段', () {
+    for (final ranges in [
+      '443:443',
+      ['443:443'],
+    ]) {
+      final raw = {...outbound, 'server_ports': ranges, 'hop_interval': '5s'};
+      final fields = Hysteria2Fields.fromOutbound(raw);
+      expect(fields.ports, '443');
+      expect(fields.applyTo(raw), raw);
+      final both = {...raw, 'server_port': 8443};
+      expect(fields.applyTo(both), both);
+    }
+  });
+
+  test('旧节点没有端口时保存预填的 443，改动端口会重建跳跃范围', () {
+    final missing = {...outbound}..remove('server_ports');
+    final fields = Hysteria2Fields.fromOutbound(missing);
+    expect(fields.applyTo(missing)['server_port'], 443);
+    final old = {...outbound, 'server_ports': '443:443', 'server_port': 8443};
+    const changed = Hysteria2Fields(server: 'x.com', ports: '4000-4100');
+    final saved = changed.applyTo(old);
+    expect(saved['server_ports'], ['4000:4100']);
+    expect(saved.containsKey('server_port'), isFalse);
+  });
+
   test('跳跃端口在拨号前拒绝无效间隔，旧节点可转入 JSON 编辑', () {
     for (final (min, max, field) in [
       ('1s', null, 'hop_interval'),

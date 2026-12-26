@@ -30,7 +30,7 @@ class Hysteria2Fields {
     final obfs = _read<Map<String, dynamic>>(outbound, 'obfs') ?? const {};
     return Hysteria2Fields(
       server: _read<String>(outbound, 'server') ?? '',
-      ports: _readPorts(outbound),
+      ports: _readPorts(outbound) ?? '443',
       password: _read<String>(outbound, 'password') ?? '',
       sni: _read<String>(tls, 'server_name') ?? '',
       insecure: _read<bool>(tls, 'insecure') ?? false,
@@ -67,17 +67,20 @@ class Hysteria2Fields {
 
   /// 写回 [base], 保留表单没有覆盖的字段.
   Map<String, dynamic> applyTo(Map<String, dynamic> base) {
-    final outbound = {...base}
+    final outbound = {...base}..remove('obfs');
+    final fields = checkedServerFields();
+    // 单端口列表也会定时换本地端口。只有改动端口时才用表单重新生成的字段。
+    final removePortsFrom = ports == _readPorts(base) ? fields : outbound;
+    removePortsFrom
       ..remove('server_port')
-      ..remove('server_ports')
-      ..remove('obfs');
+      ..remove('server_ports');
     final tls = {...?base['tls'] as Map<String, dynamic>?}
       ..remove('server_name')
       ..remove('insecure');
     return {
       ...outbound,
       'type': 'hysteria2',
-      ...checkedServerFields(),
+      ...fields,
       'password': password,
       'tls': {
         ...tls,
@@ -143,14 +146,14 @@ Map<String, dynamic> _parsePorts(String text) {
   };
 }
 
-String _readPorts(Map<String, dynamic> outbound) {
+String? _readPorts(Map<String, dynamic> outbound) {
   // sing-box 允许只有一项的数组直接写成字符串.
   final ranges = switch (outbound['server_ports']) {
     null => const <Object?>[],
     final List<Object?> list => list,
     final Object single => [single],
   };
-  if (ranges.isEmpty) return '${_read<int>(outbound, 'server_port') ?? 443}';
+  if (ranges.isEmpty) return _read<int>(outbound, 'server_port')?.toString();
   _checkHopInterval(outbound);
   return [
     for (final range in ranges)
