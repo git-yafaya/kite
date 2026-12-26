@@ -149,7 +149,43 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
-  test('测试用的配置不建 tun, 不下载规则集, 每个节点都能测', () {
+  test('广告拦截: 默认不加载名单, 开启后排在自己指定的规则之后, 默认规则之前', () {
+    Map<String, dynamic> config({required bool blockAds}) => buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      siteRules: const [SiteRule(site: 'example.com', direct: true)],
+      blockAds: blockAds,
+    );
+    const ads = 'geosite-category-ads-all';
+    List<Object?> ruleSets(Map<String, dynamic> config) => [
+      for (final set in config['route']['rule_set']) set['path'],
+    ];
+    final off = config(blockAds: false);
+    expect(ruleSets(off), [
+      'rule-sets/geosite-cn.srs',
+      'rule-sets/geoip-cn.srs',
+    ]);
+    expect('$off', isNot(contains(ads)));
+
+    final on = config(blockAds: true);
+    expect(ruleSets(on), contains('rule-sets/$ads.srs'));
+    for (final rules in [on['route']['rules'], on['dns']['rules']]) {
+      final list = rules as List;
+      final index = list.indexWhere((r) => r['rule_set'] == ads);
+      expect(list[index]['clash_mode'], 'Rule');
+      expect(list[index].containsKey('outbound'), isFalse);
+      expect(
+        list.indexWhere((r) => r['domain_suffix'] == 'example.com'),
+        lessThan(index),
+      );
+      expect(index, lessThan(list.length - 1));
+    }
+  });
+
+  test('测试用的配置不建 tun, 不加载规则集, 每个节点都能测', () {
     final nodes = parseNodes('hy2://a@x.com#one\nhy2://b@y.com#two');
     final config = buildTestConfig(
       nodes: nodes,

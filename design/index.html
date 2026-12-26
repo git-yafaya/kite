@@ -407,11 +407,12 @@ button.card .card-head { height: 21px; }
     </div>
   </section>
 
-  <!-- 规则: 自己加的排在默认规则前面, 只在规则模式下生效 -->
+  <!-- 规则: 自己加的排在广告拦截和默认规则前面, 只在规则模式下生效 -->
   <section class="page" id="rulePage">
     <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2>规则</h2><button class="icon-btn" data-act="editRule" aria-label="添加规则" title="添加规则"><svg class="ic"><use href="#i-add"/></svg></button></div>
     <div class="body stack">
       <div class="card nodes" id="rules"></div>
+      <div class="card nodes"><button class="toggle" role="switch" aria-checked="false" data-act="toggle"><span class="grow">拦截广告</span><span class="switch"></span></button></div>
       <div class="section">默认</div>
       <div class="card nodes">
         <div class="node"><div class="text"><b>局域网</b></div><strong class="direct">直连</strong></div>

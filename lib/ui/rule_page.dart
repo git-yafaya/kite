@@ -1,8 +1,10 @@
-// 规则页: 自己指定某个网址或 IP 走代理还是直连, 优先于默认规则. 只在规则模式下生效.
+// 规则页: 自己指定某个网址或 IP 走代理还是直连, 优先于广告拦截和默认规则. 只在规则模式下生效.
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'card_group.dart';
 import 'dialogs.dart';
+import 'messages.dart';
 import 'row_card.dart';
 
 class RulePage extends StatelessWidget {
@@ -50,6 +52,27 @@ class RulePage extends StatelessWidget {
               ),
               const SliverToBoxAdapter(child: SizedBox(height: 12)),
             ],
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(
+                child: CardGroup(
+                  children: [
+                    SwitchListTile(
+                      title: const Text('拦截广告'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                      ),
+                      value: state.blockAds,
+                      onChanged: (value) => showVpnError(
+                        ScaffoldMessenger.of(context),
+                        state.setBlockAds(value),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               sliver: SliverToBoxAdapter(

@@ -115,6 +115,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('规则'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('拦截广告'));
+    await tester.pumpAndSettle();
+    expect(state.blockAds, isTrue);
     await tester.tap(find.byTooltip('添加规则'));
     await tester.pumpAndSettle();
     expect(find.text('删除'), findsNothing);

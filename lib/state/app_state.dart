@@ -39,6 +39,7 @@ const _modeKey = 'mode';
 const _appScopeKey = 'app_scope';
 const _scopedAppsKey = 'scoped_apps';
 const _siteRulesKey = 'site_rules';
+const _blockAdsKey = 'block_ads';
 const _appearanceKey = 'appearance';
 const _secretKey = 'clash_secret';
 
@@ -67,6 +68,7 @@ class AppState extends ChangeNotifier {
             in jsonDecode(_prefs.getString(_siteRulesKey) ?? '[]') as List)
           SiteRule.fromJson(json as Map<String, dynamic>),
       ],
+      _blockAds = _prefs.getBool(_blockAdsKey) ?? false,
       _appearance = ValueNotifier(
         Appearance.values.byName(
           _prefs.getString(_appearanceKey) ?? Appearance.system.name,
@@ -103,6 +105,7 @@ class AppState extends ChangeNotifier {
   AppScope _appScope;
   Set<String> _scopedApps;
   List<SiteRule> _siteRules;
+  bool _blockAds;
   final ValueNotifier<Appearance> _appearance;
   VpnStatus _status = VpnStatus.stopped;
 
@@ -139,6 +142,9 @@ class AppState extends ChangeNotifier {
   /// 自己指定的规则, 新加的在前.
   List<SiteRule> get siteRules => _siteRules;
 
+  /// 是否拦截广告, 只在规则模式下生效.
+  bool get blockAds => _blockAds;
+
   /// 单独通知, 免得每秒的网速更新连带重建整个 App.
   ValueListenable<Appearance> get appearance => _appearance;
 
@@ -172,6 +178,7 @@ class AppState extends ChangeNotifier {
       appScope: _appScope,
       scopedApps: _scopedApps,
       siteRules: _siteRules,
+      blockAds: _blockAds,
     ),
   );
 
@@ -251,6 +258,14 @@ class AppState extends ChangeNotifier {
     _siteRules = rules;
     notifyListeners();
     await _prefs.setString(_siteRulesKey, jsonEncode(rules));
+    await _saveTileConfig();
+    if (_status == VpnStatus.started) await connect();
+  }
+
+  Future<void> setBlockAds(bool value) async {
+    _blockAds = value;
+    notifyListeners();
+    await _prefs.setBool(_blockAdsKey, value);
     await _saveTileConfig();
     if (_status == VpnStatus.started) await connect();
   }

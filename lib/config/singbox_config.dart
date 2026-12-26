@@ -30,10 +30,11 @@ const exitProxyTag = 'exit-in';
 const directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
-const _ruleSetClient = 'rule-set';
+
+/// 随安装包附带的名单, 安卓端启动内核前放进工作目录的 rule-sets/.
 const _geositeCn = 'geosite-cn';
 const _geoipCn = 'geoip-cn';
-const _ruleSetBase = 'https://raw.githubusercontent.com/SagerNet';
+const _geositeAds = 'geosite-category-ads-all';
 
 /// [nodes] 不能为空. [selected] 是节点 id 或 [autoTag]. [scopedApps] 是 [appScope] 针对的包名.
 Map<String, dynamic> buildConfig({
@@ -45,6 +46,7 @@ Map<String, dynamic> buildConfig({
   AppScope appScope = AppScope.all,
   Set<String> scopedApps = const {},
   List<SiteRule> siteRules = const [],
+  bool blockAds = false,
 }) {
   final nodeTags = [for (final node in nodes) node.id];
   final ruleMode = RouteMode.rule.clashName;
@@ -76,6 +78,14 @@ Map<String, dynamic> buildConfig({
               'domain_suffix': rule.site,
               'server': rule.direct ? _localDns : _remoteDns,
             },
+        // 回答 "不存在", 应用会马上放弃; 用 reject 的话次数多了内核会不回应, 应用要等到超时.
+        if (blockAds)
+          {
+            'clash_mode': ruleMode,
+            'rule_set': _geositeAds,
+            'action': 'predefined',
+            'rcode': 'NXDOMAIN',
+          },
         // 内核只认规则里出现过的模式, 少了 Rule 就切不回规则模式.
         {'clash_mode': ruleMode, 'rule_set': _geositeCn, 'server': _localDns},
       ],
@@ -103,7 +113,6 @@ Map<String, dynamic> buildConfig({
         'type': 'selector',
         'tag': proxyTag,
         'outbounds': [autoTag, ...nodeTags],
-        // 首次启动要经它下载规则集, 必须是用户选的节点, 否则会因别的节点不通而失败.
         'default': selected,
         'interrupt_exist_connections': true,
       },
@@ -133,6 +142,9 @@ Map<String, dynamic> buildConfig({
               'domain_suffix': rule.site,
             'outbound': rule.direct ? directTag : proxyTag,
           },
+        // 应用自己解析域名时绕过上面的 DNS 拦截, 在这里拦.
+        if (blockAds)
+          {'clash_mode': ruleMode, 'rule_set': _geositeAds, 'action': 'reject'},
         {'ip_is_private': true, 'outbound': directTag},
         {'clash_mode': directMode, 'outbound': directTag},
         {'clash_mode': globalMode, 'outbound': proxyTag},
@@ -142,27 +154,18 @@ Map<String, dynamic> buildConfig({
         },
       ],
       'rule_set': [
-        {
-          'type': 'remote',
-          'tag': _geositeCn,
-          'format': 'binary',
-          'url': '$_ruleSetBase/sing-geosite/rule-set/geosite-cn.srs',
-        },
-        {
-          'type': 'remote',
-          'tag': _geoipCn,
-          'format': 'binary',
-          'url': '$_ruleSetBase/sing-geoip/rule-set/geoip-cn.srs',
-        },
+        for (final tag in [_geositeCn, _geoipCn, if (blockAds) _geositeAds])
+          {
+            'type': 'local',
+            'tag': tag,
+            'format': 'binary',
+            'path': 'rule-sets/$tag.srs',
+          },
       ],
       'final': proxyTag,
       'auto_detect_interface': true,
       'default_domain_resolver': _localDns,
-      'default_http_client': _ruleSetClient,
     },
-    'http_clients': [
-      {'tag': _ruleSetClient, 'detour': proxyTag},
-    ],
     'experimental': {
       'cache_file': {'enabled': true},
       'clash_api': {

@@ -203,6 +203,26 @@ void main() {
     expect(starts(), hasLength(1));
   });
 
+  test('广告拦截: 重新加载后保留, 磁贴配置跟着更新, 连接中切换才重载', () async {
+    await serveClashApi();
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com');
+    expect(state.blockAds, isFalse);
+    calls.clear();
+    await state.setBlockAds(true);
+    expect(calls.single.method, 'saveConfig');
+    expect(calls.single.arguments, contains('ads-all'));
+
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.blockAds, isTrue);
+    statusSink.success('started');
+    await pumpEventQueue();
+    await reloaded.setBlockAds(false);
+    expect(starts().single.arguments, isNot(contains('ads-all')));
+  });
+
   test('连接时把完整配置交给内核', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com');

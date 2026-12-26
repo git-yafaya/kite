@@ -23,7 +23,7 @@
 | `lib/ui/` | 页面, 组件, 主题. 只通过状态层拿数据, 不直接调 `core/` |
 | `android/app/src/main/kotlin/.../vpn/` | VpnService, 前台通知, libbox `PlatformInterface` 实现 |
 | `android/app/src/main/kotlin/.../apps/` | 读取已安装应用的列表和图标 |
-| `scripts/` | 编译 libbox 等构建脚本 |
+| `scripts/` | 编译 libbox, 更新分流名单 (`update_rule_sets.sh`, 发新版前运行) |
 | `design/index.html` | 界面的 HTML 稿, 单文件, 双击即可打开. 改界面先改这里, 定稿后再搬到 `lib/ui/`. 只放假数据 |
 
 依赖方向: `ui -> 状态 -> core / config`, 反向不允许.
