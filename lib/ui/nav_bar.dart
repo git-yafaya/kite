@@ -12,7 +12,7 @@ class NavBar extends StatelessWidget {
   });
 
   static const _height = 60.0;
-  static const _itemWidth = 104.0;
+  static const _itemWidth = 96.0;
 
   final List<({IconData icon, String label})> items;
   final int index;

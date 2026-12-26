@@ -9,12 +9,20 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = await AppState.load();
   runApp(
-    MaterialApp(
-      title: 'Kite',
-      theme: lightTheme,
-      darkTheme: darkTheme,
-      debugShowCheckedModeBanner: false,
-      home: HomePage(state: state),
+    ValueListenableBuilder(
+      valueListenable: state.appearance,
+      builder: (_, appearance, _) => MaterialApp(
+        title: 'Kite',
+        theme: lightTheme,
+        darkTheme: darkTheme,
+        themeMode: switch (appearance) {
+          Appearance.system => ThemeMode.system,
+          Appearance.light => ThemeMode.light,
+          Appearance.dark => ThemeMode.dark,
+        },
+        debugShowCheckedModeBanner: false,
+        home: HomePage(state: state),
+      ),
     ),
   );
 }

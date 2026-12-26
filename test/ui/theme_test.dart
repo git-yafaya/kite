@@ -27,6 +27,10 @@ void main() {
         expect(_contrast(c.primary, layer), greaterThanOrEqualTo(4.5));
       }
       expect(_contrast(c.onPrimary, c.primary), greaterThanOrEqualTo(4.5));
+      expect(
+        _contrast(c.onPrimaryFixed, c.primaryFixed),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(_contrast(c.surface, c.surfaceContainer), greaterThan(1.1));
       expect(
         _contrast(c.surfaceContainer, c.surfaceContainerHigh),

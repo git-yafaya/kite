@@ -159,6 +159,7 @@ class _NodePageState extends State<NodePage> {
         _Field('SNI', _sni, keyboardType: TextInputType.url),
         SwitchListTile(
           title: const Text('跳过证书验证'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           value: _insecure,
           onChanged: (value) => setState(() => _insecure = value),
         ),
@@ -236,7 +237,8 @@ class _Field extends StatelessWidget {
         labelText: label,
         hintText: hint,
         floatingLabelBehavior: FloatingLabelBehavior.always,
-        contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        // 输入框自带 4 的内缩, 加起来和其他行的 16 对齐.
+        contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         fillColor: WidgetStateColor.resolveWith(
           (states) => states.contains(WidgetState.focused)
               ? colors.surfaceContainerHigh

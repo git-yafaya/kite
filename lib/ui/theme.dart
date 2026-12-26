@@ -57,8 +57,11 @@ ThemeData _buildTheme({
       primary: accent,
       onPrimary: paper,
       // 选中项的淡主色底.
-      primaryContainer: mixOklab(card, accent, light ? 0.12 : 0.2),
+      primaryContainer: mixOklab(card, accent, light ? 0.16 : 0.2),
       onPrimaryContainer: ink,
+      // 大块主色底: 深色主题里压暗, 免得整块发亮刺眼.
+      primaryFixed: light ? accent : mixOklab(paper, accent, 0.45),
+      onPrimaryFixed: light ? paper : ink,
       secondary: ink,
       onSecondary: paper,
       error: danger,

@@ -1,4 +1,4 @@
-// 节点标签: 两列卡片, 点卡片切换节点; 手动添加的可编辑, 订阅的按来源分组.
+// 配置标签: 自动选择单独一行, 其余两列卡片, 点卡片切换节点; 手动添加的可编辑, 订阅的按来源分组.
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
@@ -11,8 +11,8 @@ import 'messages.dart';
 import 'page_header.dart';
 import 'soft_card.dart';
 
-class NodesTab extends StatelessWidget {
-  const NodesTab({
+class ConfigTab extends StatelessWidget {
+  const ConfigTab({
     super.key,
     required this.state,
     required this.onAdd,
@@ -33,7 +33,7 @@ class NodesTab extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
           sliver: SliverToBoxAdapter(
             child: PageHeader(
-              '节点',
+              '配置',
               actions: [
                 IconButton(
                   tooltip: '测延迟',
@@ -54,13 +54,11 @@ class NodesTab extends StatelessWidget {
             ),
           ),
         ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          sliver: SliverToBoxAdapter(child: _AutoCard(state: state)),
+        ),
         _grid(context, [
-          _NodeCard(
-            name: '自动',
-            detail: state.autoPick?.name ?? '选最快的节点',
-            selected: state.selected == autoTag,
-            onTap: () => state.select(autoTag),
-          ),
           for (final node in nodes)
             if (node.subscriptionId == null) _nodeCard(node),
         ]),
@@ -106,12 +104,45 @@ class NodesTab extends StatelessWidget {
     name: node.name,
     detail: protocolName(node),
     delay: delayLabel(state, node.id),
-    timedOut:
-        state.delays.containsKey(node.id) && state.delays[node.id] == null,
+    timedOut: delayTimedOut(state, node.id),
     selected: state.selected == node.id,
     onTap: () => state.select(node.id),
     // 订阅节点刷新时会被覆盖, 改了也留不住.
     onEdit: node.subscriptionId == null ? () => onEdit(node) : null,
+  );
+}
+
+class _AutoCard extends StatelessWidget {
+  const _AutoCard({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) => SoftCard(
+    selected: state.selected == autoTag,
+    onTap: () => state.select(autoTag),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+    child: Row(
+      children: [
+        const Text(
+          '自动',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Text(
+            state.autoPick?.name ?? '选最快的节点',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 13,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -205,7 +236,7 @@ class _NodeCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Padding(
-                    padding: EdgeInsets.only(right: onEdit == null ? 0 : 24),
+                    padding: EdgeInsets.only(right: onEdit == null ? 0 : 28),
                     child: Text(
                       name,
                       maxLines: 2,

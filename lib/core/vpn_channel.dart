@@ -14,6 +14,11 @@ class VpnChannel {
 
   Future<void> stop() => _method.invokeMethod('stop');
 
+  Future<({String app, String core})> versions() async {
+    final versions = await _method.invokeMapMethod<String, String>('versions');
+    return (app: versions!['app']!, core: versions['core']!);
+  }
+
   /// 订阅后先收到一次当前状态.
   Stream<VpnStatus> get status => _status.receiveBroadcastStream().map(
     (name) => VpnStatus.values.byName(name as String),

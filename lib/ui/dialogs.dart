@@ -132,7 +132,7 @@ class _ImportDialogState extends State<_ImportDialog> {
         autocorrect: false,
         enabled: !_downloading,
         decoration: InputDecoration(
-          hintText: '分享链接、订阅地址或 sing-box JSON',
+          hintText: '分享链接、订阅地址或 JSON',
           errorText: _error,
           errorMaxLines: 3,
         ),

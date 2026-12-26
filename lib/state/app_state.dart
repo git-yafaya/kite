@@ -21,11 +21,15 @@ export '../core/vpn_channel.dart' show VpnStatus;
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
 
+/// 界面用浅色还是深色.
+enum Appearance { system, light, dark }
+
 const _clashAddress = '127.0.0.1:9797';
 const _nodesKey = 'nodes';
 const _subscriptionsKey = 'subscriptions';
 const _selectedKey = 'selected';
 const _modeKey = 'mode';
+const _appearanceKey = 'appearance';
 const _secretKey = 'clash_secret';
 
 class AppState extends ChangeNotifier {
@@ -43,6 +47,11 @@ class AppState extends ChangeNotifier {
       _selected = _prefs.getString(_selectedKey) ?? autoTag,
       _mode = RouteMode.values.byName(
         _prefs.getString(_modeKey) ?? RouteMode.rule.name,
+      ),
+      _appearance = ValueNotifier(
+        Appearance.values.byName(
+          _prefs.getString(_appearanceKey) ?? Appearance.system.name,
+        ),
       ) {
     _statusSubscription = _vpn.status.listen(_onStatus);
   }
@@ -71,6 +80,7 @@ class AppState extends ChangeNotifier {
   final _refreshing = <String>{};
   String _selected;
   RouteMode _mode;
+  final ValueNotifier<Appearance> _appearance;
   VpnStatus _status = VpnStatus.stopped;
 
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
@@ -90,6 +100,12 @@ class AppState extends ChangeNotifier {
   String get selected => _selected;
   RouteMode get mode => _mode;
   VpnStatus get status => _status;
+
+  /// 单独通知, 免得每秒的网速更新连带重建整个 App.
+  ValueListenable<Appearance> get appearance => _appearance;
+
+  /// App 和内核的版本号.
+  late final Future<({String app, String core})> versions = _vpn.versions();
 
   /// 最近的网速, 最新的在最后; 未连接时为空.
   List<Traffic> get trafficHistory => _trafficHistory;
@@ -120,6 +136,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     await _prefs.setString(_modeKey, mode.name);
     if (_status == VpnStatus.started) await _api.setMode(mode.clashName);
+  }
+
+  Future<void> setAppearance(Appearance appearance) {
+    _appearance.value = appearance;
+    return _prefs.setString(_appearanceKey, appearance.name);
   }
 
   Future<void> select(String tag) async {
@@ -271,6 +292,7 @@ class AppState extends ChangeNotifier {
     _statusSubscription.cancel();
     _trafficSubscription?.cancel();
     _api.close();
+    _appearance.dispose();
     super.dispose();
   }
 }

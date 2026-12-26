@@ -27,6 +27,9 @@ String? delayLabel(AppState state, String? id) {
   return delay == null ? '超时' : '$delay ms';
 }
 
+bool delayTimedOut(AppState state, String? id) =>
+    state.delays.containsKey(id) && state.delays[id] == null;
+
 /// 字节每秒转成带单位的文字, 按 1024 进位.
 String formatSpeed(int bytes) {
   const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];

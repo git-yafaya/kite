@@ -1,4 +1,4 @@
-// 大圆角卡片: 可点的卡片按下时略微缩小, 选中时染上主色并描边.
+// 大圆角卡片: 可点的卡片按下时略微缩小, 选中时染上主色并描边, 也可以另指定底色.
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
@@ -9,12 +9,14 @@ class SoftCard extends StatefulWidget {
     required this.child,
     this.onTap,
     this.selected = false,
+    this.color,
     this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final bool selected;
+  final Color? color;
   final EdgeInsets padding;
 
   @override
@@ -36,11 +38,15 @@ class _SoftCardState extends State<SoftCard> {
       child: AnimatedContainer(
         duration: motionDuration(context),
         decoration: ShapeDecoration(
-          color: widget.selected
-              ? colors.primaryContainer
-              : colors.surfaceContainer,
+          color:
+              widget.color ??
+              (widget.selected
+                  ? colors.primaryContainer
+                  : colors.surfaceContainer),
           shape: shape.copyWith(
             side: BorderSide(
+              // 画在外侧, 内容才能铺到卡片边缘.
+              strokeAlign: BorderSide.strokeAlignOutside,
               color: widget.selected
                   ? colors.primary
                   : colors.primary.withValues(alpha: 0),
@@ -77,10 +83,16 @@ class _SoftCardState extends State<SoftCard> {
 
 /// 卡片开头的图标和小标题.
 class CardHeader extends StatelessWidget {
-  const CardHeader({super.key, required this.icon, required this.label});
+  const CardHeader({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.trailing,
+  });
 
   final IconData icon;
   final String label;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -101,6 +113,7 @@ class CardHeader extends StatelessWidget {
             ),
           ),
         ),
+        ?trailing,
       ],
     );
   }

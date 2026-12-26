@@ -34,19 +34,12 @@ void main() {
       (VpnStatus.stopping, '正在断开', false),
     ]) {
       taps = 0;
-      await show(
-        tester,
-        ConnectCard(
-          status: status,
-          nodeName: '一个名字特别特别长的测试节点',
-          onPressed: () => taps++,
-        ),
-      );
+      await show(tester, ConnectCard(status: status, onPressed: () => taps++));
       await tester.tap(find.text(label));
       expect(taps, tappable ? 1 : 0, reason: label);
-      // 读屏时整张卡片是一个按钮, 依次读状态, 节点, 动作.
+      // 读屏时整张卡片是一个按钮, 依次读状态, 动作.
       final semantics = tester.getSemantics(find.text(label));
-      expect(semantics.label, startsWith('$label\n一个名字'));
+      expect(semantics.label, startsWith('$label\n'));
       expect(semantics.value, isEmpty);
     }
   });

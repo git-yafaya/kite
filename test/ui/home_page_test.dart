@@ -64,10 +64,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('tokyo'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.tap(find.byIcon(Icons.space_dashboard_rounded));
     await tester.pumpAndSettle();
-    // 连接卡片和节点卡片各一处.
-    expect(find.text('tokyo'), findsNWidgets(2));
+    expect(find.text('tokyo'), findsOneWidget);
     await tester.tap(find.text('未连接'));
     await tester.pumpAndSettle();
     expect(find.text('连接失败：未授权'), findsOneWidget);

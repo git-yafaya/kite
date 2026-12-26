@@ -1,15 +1,16 @@
-// 主框架: 首页和节点两个标签, 左右滑动切换; 没有节点时只显示添加入口.
+// 主框架: 看板, 配置, 设置三个标签, 左右滑动切换.
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/node.dart';
 import '../state/app_state.dart';
+import 'config_tab.dart';
+import 'dashboard_tab.dart';
 import 'dialogs.dart';
-import 'home_tab.dart';
-import 'kite_mark.dart';
+import 'empty_state.dart';
 import 'nav_bar.dart';
 import 'node_page.dart';
-import 'nodes_tab.dart';
+import 'settings_tab.dart';
 import 'theme.dart';
 
 class HomePage extends StatelessWidget {
@@ -31,20 +32,18 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 首页没有 AppBar, 状态栏图标的深浅要自己指定.
+    // 标签页没有 AppBar, 状态栏图标的深浅要自己指定.
     final light = Theme.of(context).brightness == Brightness.light;
     return AnnotatedRegion(
       value: (light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light)
           .copyWith(statusBarColor: Colors.transparent),
       child: ListenableBuilder(
         listenable: state,
-        builder: (context, _) => state.nodes.isEmpty
-            ? Scaffold(body: _EmptyState(onAdd: () => _addNode(context)))
-            : _Tabs(
-                state: state,
-                onAdd: () => _addNode(context),
-                onEdit: (node) => _openNode(context, node),
-              ),
+        builder: (context, _) => _Tabs(
+          state: state,
+          onAdd: () => _addNode(context),
+          onEdit: (node) => _openNode(context, node),
+        ),
       ),
     );
   }
@@ -62,7 +61,7 @@ class _Tabs extends StatefulWidget {
 }
 
 class _TabsState extends State<_Tabs> {
-  static const _nodesTab = 1;
+  static const _configTab = 1;
 
   final _pages = PageController();
   int _tab = 0;
@@ -87,56 +86,44 @@ class _TabsState extends State<_Tabs> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    // 内容从悬浮导航下方穿过, 底部留白由各标签按 MediaQuery 补上.
-    extendBody: true,
-    body: SafeArea(
-      bottom: false,
-      child: PageView(
-        controller: _pages,
-        onPageChanged: (index) => setState(() => _tab = index),
-        children: [
-          HomeTab(state: widget.state, onOpenNodes: () => _showTab(_nodesTab)),
-          NodesTab(
-            state: widget.state,
-            onAdd: widget.onAdd,
-            onEdit: widget.onEdit,
-          ),
-        ],
-      ),
-    ),
-    bottomNavigationBar: NavBar(
-      items: const [
-        (icon: Icons.home_rounded, label: '首页'),
-        (icon: Icons.dns_rounded, label: '节点'),
-      ],
-      index: _tab,
-      onChanged: _showTab,
-    ),
-  );
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onAdd});
-
-  final VoidCallback onAdd;
-
-  @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          KiteMark(size: 96, color: colors.primary),
-          const SizedBox(height: 24),
-          Text(
-            '还没有节点',
-            style: TextStyle(fontSize: 16, color: colors.onSurfaceVariant),
-          ),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: onAdd, child: const Text('添加节点')),
+    final empty = widget.state.nodes.isEmpty;
+    return Scaffold(
+      // 内容从悬浮导航下方穿过, 底部留白由各标签按 MediaQuery 补上.
+      extendBody: true,
+      body: SafeArea(
+        bottom: false,
+        child: PageView(
+          controller: _pages,
+          onPageChanged: (index) => setState(() => _tab = index),
+          children: [
+            if (empty)
+              EmptyState(onAdd: widget.onAdd)
+            else
+              DashboardTab(
+                state: widget.state,
+                onOpenConfig: () => _showTab(_configTab),
+              ),
+            if (empty)
+              EmptyState(onAdd: widget.onAdd)
+            else
+              ConfigTab(
+                state: widget.state,
+                onAdd: widget.onAdd,
+                onEdit: widget.onEdit,
+              ),
+            SettingsTab(state: widget.state),
+          ],
+        ),
+      ),
+      bottomNavigationBar: NavBar(
+        items: const [
+          (icon: Icons.space_dashboard_rounded, label: '看板'),
+          (icon: Icons.dns_rounded, label: '配置'),
+          (icon: Icons.settings_rounded, label: '设置'),
         ],
+        index: _tab,
+        onChanged: _showTab,
       ),
     );
   }

@@ -38,16 +38,18 @@ void main() {
     );
   });
 
-  test('节点, 选择和模式在重新加载后保留', () async {
+  test('节点, 选择, 模式和外观在重新加载后保留', () async {
     final state = await AppState.load();
     await state.importText('hy2://a@x.com#one\nhy2://b@y.com#two');
     await state.select(state.nodes.last.id);
     await state.setMode(RouteMode.global);
+    await state.setAppearance(Appearance.dark);
 
     final reloaded = await AppState.load();
     expect(reloaded.nodes.map((node) => node.name), ['one', 'two']);
     expect(reloaded.selected, state.nodes.last.id);
     expect(reloaded.mode, RouteMode.global);
+    expect(reloaded.appearance.value, Appearance.dark);
   });
 
   test('删除选中的节点后回到自动', () async {

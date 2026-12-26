@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
-import 'package:kite/ui/nodes_tab.dart';
+import 'package:kite/ui/config_tab.dart';
 import 'package:kite/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,7 +44,7 @@ void main() {
           body: ListenableBuilder(
             listenable: state,
             builder: (_, _) =>
-                NodesTab(state: state, onAdd: () {}, onEdit: (_) {}),
+                ConfigTab(state: state, onAdd: () {}, onEdit: (_) {}),
           ),
         ),
       ),

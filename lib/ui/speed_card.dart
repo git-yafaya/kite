@@ -17,21 +17,31 @@ class SpeedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final (:up, :down) = history.lastOrNull ?? (up: 0, down: 0);
-    Widget value(String text, Color color) => Expanded(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w600,
-            color: color,
-            fontFeatures: const [FontFeature.tabularFigures()],
+    Widget value(String arrow, String name, int bytes, Color color) {
+      final [number, unit] = formatSpeed(bytes).split(' ');
+      return Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text.rich(
+            TextSpan(
+              text: '$arrow $number',
+              children: [
+                TextSpan(text: ' $unit', style: const TextStyle(fontSize: 13)),
+              ],
+            ),
+            semanticsLabel: '$name $number $unit',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
         ),
-      ),
-    );
+      );
+    }
+
     return SoftCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -44,16 +54,16 @@ class SpeedCard extends StatelessWidget {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    value('↓ ${formatSpeed(down)}', colors.primary),
+                    value('↓', '下载', down, colors.primary),
                     const SizedBox(width: 12),
-                    value('↑ ${formatSpeed(up)}', colors.onSurfaceVariant),
+                    value('↑', '上传', up, colors.onSurfaceVariant),
                   ],
                 ),
               ],
             ),
           ),
           SizedBox(
-            height: 88,
+            height: 112,
             width: double.infinity,
             child: CustomPaint(
               painter: _SpeedPainter(
@@ -90,6 +100,8 @@ class _SpeedPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // 刚连上还没有数据.
+    if (history.isEmpty) return;
     final peak = history.fold(
       _minPeak,
       (peak, item) => max(peak, max(item.up, item.down)),
@@ -103,12 +115,17 @@ class _SpeedPainter extends CustomPainter {
       double y(int index) => index < start
           ? bottom
           : bottom - (bottom - 2) * read(history[index - start]) / peak;
+      // 以相邻两点的中点为端点, 数据点为控制点, 曲线不会出现台阶.
       final path = Path()..moveTo(0, y(0));
-      for (var i = 1; i < trafficHistoryLength; i++) {
-        final middle = (i - 0.5) * step;
-        path.cubicTo(middle, y(i - 1), middle, y(i), i * step, y(i));
+      for (var i = 1; i < trafficHistoryLength - 1; i++) {
+        path.quadraticBezierTo(
+          i * step,
+          y(i),
+          (i + 0.5) * step,
+          (y(i) + y(i + 1)) / 2,
+        );
       }
-      return path;
+      return path..lineTo(size.width, y(trafficHistoryLength - 1));
     }
 
     final downCurve = curve((item) => item.down);
@@ -121,7 +138,18 @@ class _SpeedPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = width;
     canvas
-      ..drawPath(area, Paint()..color = down.withValues(alpha: 0.12))
+      ..drawPath(
+        area,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              down.withValues(alpha: 0.24),
+              down.withValues(alpha: 0.02),
+            ],
+          ).createShader(Offset.zero & size),
+      )
       ..drawPath(curve((item) => item.up), line(up, 1.5))
       ..drawPath(downCurve, line(down, 2));
   }
