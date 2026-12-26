@@ -553,10 +553,18 @@ void main() {
     expect(reopened.traffic.value.history, isEmpty);
   });
 
+  test('清空应用数据后没有开机偏好，启动时仍要关闭系统里的开机接收器', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.connectOnBoot, isFalse);
+    expect(systemCalls.single.method, 'setConnectOnBoot');
+    expect(systemCalls.single.arguments, isFalse);
+  });
+
   test('开机连接和从最近任务隐藏: 交给系统, 隐藏在下次打开时重新应用', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);
-    expect(systemCalls, isEmpty);
+    systemCalls.clear();
     await state.setConnectOnBoot(true);
     await state.setHiddenFromRecents(true);
     expect(systemCalls.map((call) => call.method), [

@@ -61,8 +61,10 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     private fun setConnectOnBoot(enabled: Boolean) {
         val component = ComponentName(context, BootReceiver::class.java)
         val manager = context.packageManager
+        // 清单中默认停用，首次打开不用覆写系统的默认状态。
+        val active = manager.getComponentEnabledSetting(component) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        if (active == enabled) return
         val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-        if (manager.getComponentEnabledSetting(component) == state) return
         manager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP or PackageManager.SYNCHRONOUS)
     }
 
