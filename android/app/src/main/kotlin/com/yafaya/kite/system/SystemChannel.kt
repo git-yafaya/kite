@@ -17,6 +17,7 @@ import com.yafaya.kite.vpn.VpnTileService
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 
 class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
@@ -24,7 +25,10 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         context = engine.applicationContext
-        channel = MethodChannel(engine.binaryMessenger, "kite/system").apply { setMethodCallHandler(this@SystemChannel) }
+        // 开机开关要等系统写入磁盘，使用串行后台队列，避免阻塞界面。
+        val queue = engine.binaryMessenger.makeBackgroundTaskQueue()
+        channel = MethodChannel(engine.binaryMessenger, "kite/system", StandardMethodCodec.INSTANCE, queue)
+        channel.setMethodCallHandler(this)
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) = channel.setMethodCallHandler(null)
@@ -54,11 +58,13 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
     }
 
-    private fun setConnectOnBoot(enabled: Boolean) = context.packageManager.setComponentEnabledSetting(
-        ComponentName(context, BootReceiver::class.java),
-        if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-        PackageManager.DONT_KILL_APP,
-    )
+    private fun setConnectOnBoot(enabled: Boolean) {
+        val component = ComponentName(context, BootReceiver::class.java)
+        val manager = context.packageManager
+        val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        if (manager.getComponentEnabledSetting(component) == state) return
+        manager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP or PackageManager.SYNCHRONOUS)
+    }
 
     /** 弹出系统的确认框. Android 12 没有这个功能, 和其他失败一样回复 unsupported. */
     private fun addTile(result: MethodChannel.Result) {

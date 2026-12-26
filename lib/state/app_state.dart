@@ -90,6 +90,10 @@ class AppState extends ChangeNotifier {
     }
     final api = ClashApi(address: _clashAddress, secret: secret);
     final state = AppState._(prefs, VpnChannel(), api);
+    // 旧版在切换后马上重启，系统可能没写完接收器状态。只核对用户设置过的开关。
+    if (prefs.containsKey(_connectOnBootKey)) {
+      await state._system.setConnectOnBoot(state._connectOnBoot);
+    }
     if (state._hiddenFromRecents) {
       await state._system.setHiddenFromRecents(true);
     }

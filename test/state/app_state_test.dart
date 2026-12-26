@@ -565,8 +565,19 @@ void main() {
     final reloaded = await AppState.load();
     addTearDown(reloaded.dispose);
     expect(reloaded.connectOnBoot, isTrue);
-    expect(systemCalls.single.method, 'setHiddenFromRecents');
-    expect(systemCalls.single.arguments, isTrue);
+    expect(systemCalls.map((call) => (call.method, call.arguments)), [
+      ('setConnectOnBoot', true),
+      ('setHiddenFromRecents', true),
+    ]);
+  });
+
+  test('用户关过开机启动，重新打开也会校正系统里残留的启用状态', () async {
+    SharedPreferences.setMockInitialValues({'connect_on_boot': false});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.connectOnBoot, isFalse);
+    expect(systemCalls.single.method, 'setConnectOnBoot');
+    expect(systemCalls.single.arguments, isFalse);
   });
 
   test('连接时把完整配置交给内核', () async {
