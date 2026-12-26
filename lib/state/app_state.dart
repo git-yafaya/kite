@@ -15,6 +15,7 @@ import '../config/subscription.dart';
 import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
+import '../core/release_client.dart';
 import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
 import 'flow_log.dart';
@@ -25,6 +26,7 @@ import 'vpn_controller.dart';
 export '../core/clash_api.dart' show LogEntry, LogLevel;
 export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
+export '../core/release_client.dart' show AppRelease, UpdateException;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/system_channel.dart' show TileResult;
 export '../core/vpn_channel.dart' show Traffic, VpnStatus;
@@ -155,6 +157,17 @@ class AppState extends ChangeNotifier {
 
   /// App 和内核的版本号.
   late final Future<({String app, String core})> versions = _vpn.versions();
+
+  AppRelease? _availableUpdate;
+  AppRelease? get availableUpdate => _availableUpdate;
+
+  Future<void> checkForUpdate() async {
+    _availableUpdate = await checkRelease((await versions).app);
+    notifyListeners();
+  }
+
+  Future<bool> openRelease(AppRelease release) =>
+      _system.openRelease(release.page);
 
   /// 网速只通知流量卡片，节点列表和设置页不用跟着重建。
   ValueListenable<({List<Traffic> history, Traffic total})> get traffic =>

@@ -84,6 +84,9 @@ class SettingsTab extends StatelessWidget {
       _LinkCard(
         icon: Icons.info_outline_rounded,
         label: '关于',
+        value: state.availableUpdate == null
+            ? ''
+            : '新版 ${state.availableUpdate!.version}',
         page: AboutPage(state: state),
       ),
     ],

@@ -380,7 +380,7 @@ button.card .card-head { height: 21px; }
         <button class="card" data-act="open" data-page="generalPage"><span class="card-head"><svg class="ic"><use href="#i-tune"/></svg><span class="grow">通用</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
         <button class="card" data-act="open" data-page="flowPage"><span class="card-head"><svg class="ic"><use href="#i-route"/></svg><span class="grow">流量去向</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
         <button class="card" data-act="open" data-page="logPage"><span class="card-head"><svg class="ic"><use href="#i-notes"/></svg><span class="grow">日志</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
-        <button class="card" data-act="open" data-page="aboutPage"><span class="card-head"><svg class="ic"><use href="#i-info"/></svg><span class="grow">关于</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
+        <button class="card" data-act="open" data-page="aboutPage"><span class="card-head"><svg class="ic"><use href="#i-info"/></svg><span class="grow">关于</span><span class="end"><span id="newVersion"></span><svg class="ic"><use href="#i-chevron-right"/></svg></span></span></button>
       </div>
     </section>
   </div>
@@ -411,6 +411,9 @@ button.card .card-head { height: 21px; }
       <div class="card group">
         <div class="info"><div class="grow">Kite</div><span>0.1.0</span></div>
         <div class="info"><div class="grow">sing-box 内核</div><span>1.14.11</span></div>
+      </div>
+      <div class="card group">
+        <button class="toggle" data-act="checkUpdate"><span class="grow" id="updateLabel">检查更新</span><span id="updateValue"></span><svg class="ic"><use href="#i-chevron-right"/></svg></button>
       </div>
     </div>
   </section>
@@ -706,6 +709,17 @@ function openNode(node) {
 }
 
 const acts = {
+  checkUpdate(b) {
+    if ($('newVersion').textContent) { snack('在浏览器中查看发布页'); return; }
+    b.disabled = true;
+    $('updateLabel').textContent = '正在检查';
+    later(600, () => {
+      $('updateLabel').textContent = '查看新版本';
+      $('updateValue').textContent = '0.2.0';
+      $('newVersion').textContent = '新版 0.2.0';
+      b.disabled = false;
+    });
+  },
   theme: () => state.seg.look = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark',
   empty: () => { state.nodes = state.nodes.length ? [] : demoNodes(); dropGone(); },
   tab: b => state.tab = +b.dataset.i,

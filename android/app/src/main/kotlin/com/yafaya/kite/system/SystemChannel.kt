@@ -3,10 +3,13 @@ package com.yafaya.kite.system
 
 import android.app.ActivityManager
 import android.app.StatusBarManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import com.yafaya.kite.R
 import com.yafaya.kite.vpn.BootReceiver
@@ -37,6 +40,16 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
                 result.success(null)
             }
             "addTile" -> addTile(result)
+            "openRelease" -> {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(call.arguments as String))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    context.startActivity(intent)
+                    result.success(true)
+                } catch (_: ActivityNotFoundException) {
+                    result.success(false)
+                }
+            }
             else -> result.notImplemented()
         }
     }
