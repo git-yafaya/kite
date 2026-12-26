@@ -27,6 +27,12 @@ internal class AutoRecovery {
         checked = false
     }
 
+    /** 全组测速都失败时内核会回到列表第一项。新请求仍卡住才再次寻找已恢复的节点。 */
+    @Synchronized
+    fun onGroupResult(hasAvailableNode: Boolean) {
+        if (!hasAvailableNode) checked = false
+    }
+
     /** DNS 劫持发生在连接跟踪之前。解析成功并走直连时，取消这次等待。 */
     @Synchronized
     fun onDns(now: Long) {
@@ -43,7 +49,7 @@ internal class AutoRecovery {
     }
 
     private fun waitForReply(now: Long, resolving: Boolean) {
-        // 一个网站持续不回应只探测一次。收到数据、切换节点或空闲半分钟后再开始下一轮。
+        // 有节点测速成功时，单站持续无响应只探测一次。
         if (now - lastDemand >= IDLE_MS) checked = false
         lastDemand = now
         if (checked) return

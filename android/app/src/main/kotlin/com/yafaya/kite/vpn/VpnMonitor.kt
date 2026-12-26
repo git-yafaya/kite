@@ -12,6 +12,7 @@ import android.util.Log
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
+import io.nekohasekai.libbox.OutboundGroup
 import io.nekohasekai.libbox.OutboundGroupIterator
 import org.json.JSONObject
 import java.util.concurrent.ScheduledFuture
@@ -152,11 +153,13 @@ internal class VpnMonitor(
     }
 
     override fun writeGroups(message: OutboundGroupIterator) {
-        val selected = buildMap {
-            while (message.hasNext()) message.next().let { put(it.tag, it.selected) }
+        val groups = buildMap {
+            while (message.hasNext()) message.next().let { put(it.tag, it) }
         }
-        val tag = selected["proxy"] ?: return
-        val autoId = selected["auto"]?.ifEmpty { null }
+        val tag = groups["proxy"]?.selected ?: return
+        val auto = groups["auto"] ?: return
+        val autoId = auto.selected.ifEmpty { null }
+        val available = auto.hasSuccessfulTest()
         val name = if (tag == "auto") {
             listOfNotNull("自动", names[autoId]).joinToString(" · ")
         } else {
@@ -166,10 +169,18 @@ internal class VpnMonitor(
             if (closed) return@execute
             autoNode = if (tag == "auto") autoId else null
             syncRecovery()
+            recovery.onGroupResult(available)
             VpnState.postGroup(name, autoId)
             title = name
             if (ticker != null) notification.render(title, speed)
         }
+    }
+
+    // URLTest 未测通的节点没有历史时间。毫秒延迟可能恰好为 0，不能用它判断。
+    private fun OutboundGroup.hasSuccessfulTest(): Boolean {
+        val items = getItems()
+        while (items.hasNext()) if (items.next().getURLTestTime() > 0) return true
+        return false
     }
 
     override fun updateClashMode(newMode: String) = kernelThread.execute {

@@ -110,4 +110,28 @@ class AutoRecoveryTest {
         recovery.onConnect("A", 340_000)
         assertTrue(recovery.needsProbe(344_000, 0))
     }
+
+    @Test fun noSuccessfulNodeAllowsAnotherProbeOnlyAfterNewDemand() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        recovery.onGroupResult(false)
+        assertFalse(recovery.needsProbe(18_000, 0))
+        recovery.onDns(19_000)
+        recovery.onDns(24_000)
+        assertTrue(recovery.needsProbe(24_500, 0))
+        recovery.onGroupResult(false)
+        recovery.onConnect("A", 25_000)
+        assertFalse(recovery.needsProbe(29_000, 0))
+        assertTrue(recovery.needsProbe(39_500, 0))
+    }
+
+    @Test fun healthyGroupDoesNotRearmRepeatedFailureAtOneSite() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        recovery.onGroupResult(true)
+        recovery.onConnect("A", 20_000)
+        assertFalse(recovery.needsProbe(25_000, 0))
+    }
 }
