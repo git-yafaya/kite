@@ -162,6 +162,27 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('非法订阅端口给出可显示的错误，保留现有节点', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://demo@node.example#kept');
+    for (final port in [-1, 0, 65536]) {
+      await expectLater(
+        state.addSubscription(Uri.parse('http://127.0.0.1:$port/sub')),
+        throwsA(
+          isA<SubscriptionException>().having(
+            (e) => e.message,
+            '提示',
+            contains('端口'),
+          ),
+        ),
+      );
+    }
+    expect(state.nodes.single.name, 'kept');
+    expect(state.subscriptions, isEmpty);
+    expect(state.refreshing, isEmpty);
+  });
+
   test('同地址并行导入、刷新时重新粘贴地址都只下载并应用一次', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

@@ -23,7 +23,15 @@ Future<String> fetchSubscription(Uri url) async {
 }
 
 Future<String> _download(HttpClient client, Uri url) async {
-  final response = await (await client.getUrl(url)).close();
+  final HttpClientResponse response;
+  try {
+    response = await (await client.getUrl(url)).close();
+  } on ArgumentError {
+    // HttpClient 自动跟随跳转，目标端口也可能越界。不要回显带凭据的地址。
+    throw const SubscriptionException('订阅地址或跳转地址的端口有误');
+  } on FormatException {
+    throw const SubscriptionException('服务器返回的跳转地址有误');
+  }
   if (response.statusCode != HttpStatus.ok) {
     throw SubscriptionException('服务器返回 ${response.statusCode}');
   }

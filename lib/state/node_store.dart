@@ -93,6 +93,9 @@ class NodeStore {
   }
 
   Future<int> _download(Uri url, Subscription? existing, int revision) async {
+    if (!validSubscriptionPort(url)) {
+      throw const SubscriptionException('订阅端口应在 1 到 65535 之间');
+    }
     final result = parseSubscription(await fetchSubscription(url));
     final source = existing ?? Subscription.create(url);
     await _edit(
