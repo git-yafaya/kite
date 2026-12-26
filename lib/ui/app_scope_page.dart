@@ -120,7 +120,11 @@ class _AppScopePageState extends State<AppScopePage> {
                 onChanged: (query) => setState(() => _query = query),
                 decoration: InputDecoration(
                   hintText: '搜索',
+                  isDense: true,
                   fillColor: colors.surfaceContainer,
+                  border: _searchBorder(Colors.transparent),
+                  enabledBorder: _searchBorder(Colors.transparent),
+                  focusedBorder: _searchBorder(colors.outline),
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     color: colors.onSurfaceVariant,
@@ -140,6 +144,11 @@ class _AppScopePageState extends State<AppScopePage> {
       ],
     );
   }
+
+  OutlineInputBorder _searchBorder(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(cardRadius),
+    borderSide: BorderSide(color: color),
+  );
 
   List<Widget> _group(String? title, List<InstalledApp> apps) {
     if (apps.isEmpty) return const [];

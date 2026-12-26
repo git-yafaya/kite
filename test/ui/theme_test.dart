@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -38,4 +39,18 @@ void main() {
       );
     });
   }
+
+  test('启动画面的底色和页面一致', () {
+    for (final (dir, theme) in [
+      ('values', lightTheme),
+      ('values-night', darkTheme),
+    ]) {
+      final page = theme.scaffoldBackgroundColor.toARGB32();
+      final hex = page.toRadixString(16).substring(2).toUpperCase();
+      expect(
+        File('android/app/src/main/res/$dir/colors.xml').readAsStringSync(),
+        contains('<color name="page">#$hex</color>'),
+      );
+    }
+  });
 }

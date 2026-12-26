@@ -1,6 +1,7 @@
 // 主题: 每套配色只定底色, 墨色, 强调色, 其余颜色在 oklab 空间混合得到.
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 const cardRadius = 24.0;
@@ -27,6 +28,22 @@ Duration motionDuration(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context)
     ? Duration.zero
     : const Duration(milliseconds: 200);
+
+/// 状态栏和底部系统导航栏都透明, 图标深浅跟主题走.
+SystemUiOverlayStyle systemBars(Brightness brightness) {
+  final icons = brightness == Brightness.light
+      ? Brightness.dark
+      : Brightness.light;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarBrightness: brightness,
+    statusBarIconBrightness: icons,
+    systemNavigationBarColor: Colors.transparent,
+    systemNavigationBarIconBrightness: icons,
+    // 不让系统在按键导航下面垫一层半透明底.
+    systemNavigationBarContrastEnforced: false,
+  );
+}
 
 ThemeData _buildTheme({
   required Brightness brightness,
@@ -100,6 +117,7 @@ ThemeData _buildTheme({
       backgroundColor: page,
       foregroundColor: ink,
       scrolledUnderElevation: 0,
+      systemOverlayStyle: systemBars(brightness),
       centerTitle: false,
       titleTextStyle: TextStyle(
         color: ink,
