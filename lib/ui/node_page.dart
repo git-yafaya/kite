@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import '../config/hysteria2.dart';
 import '../config/node.dart';
 import '../state/app_state.dart';
+import 'card_group.dart';
 import 'dialogs.dart';
 import 'messages.dart';
 import 'sliding_selector.dart';
+import 'soft_card.dart';
 
 class NodePage extends StatefulWidget {
   const NodePage({super.key, required this.state, this.node});
@@ -125,13 +127,15 @@ class _NodePageState extends State<NodePage> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
-            _Field('名称', _name),
+            CardGroup(children: [_Field('名称', _name)]),
+            const SizedBox(height: 12),
             if (_isHysteria2)
               ..._hysteria2Fields()
             else
-              _Field('JSON', _json, maxLines: null),
+              CardGroup(children: [_Field('JSON', _json, maxLines: null)]),
+            const SizedBox(height: 12),
             if (node != null)
               TextButton(
                 onPressed: () => _delete(node),
@@ -147,55 +151,63 @@ class _NodePageState extends State<NodePage> {
   }
 
   List<Widget> _hysteria2Fields() => [
-    _Field('服务器地址', _server, keyboardType: TextInputType.url),
-    _Field('端口', _ports, hint: '443 或 443,5000-6000'),
-    _Field('密码', _password),
-    _Field('SNI', _sni, keyboardType: TextInputType.url),
-    SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      title: const Text('跳过证书验证'),
-      value: _insecure,
-      onChanged: (value) => setState(() => _insecure = value),
+    CardGroup(
+      children: [
+        _Field('服务器地址', _server, keyboardType: TextInputType.url),
+        _Field('端口', _ports, hint: '443 或 443,5000-6000'),
+        _Field('密码', _password),
+        _Field('SNI', _sni, keyboardType: TextInputType.url),
+        SwitchListTile(
+          title: const Text('跳过证书验证'),
+          value: _insecure,
+          onChanged: (value) => setState(() => _insecure = value),
+        ),
+      ],
     ),
-    const SizedBox(height: 16),
-    const Text('混淆'),
-    const SizedBox(height: 8),
-    SlidingSelector(
-      options: const {
-        Obfs.none: '无',
-        Obfs.salamander: 'Salamander',
-        Obfs.gecko: 'Gecko',
-      },
-      value: _obfs,
-      onChanged: (value) => setState(() => _obfs = value),
-    ),
-    const SizedBox(height: 16),
-    if (_obfs != Obfs.none) _Field('混淆密码', _obfsPassword),
-    if (_obfs == Obfs.gecko)
-      Row(
+    const SizedBox(height: 12),
+    SoftCard(
+      child: Column(
         children: [
-          Expanded(
-            child: _Field(
+          const CardHeader(icon: Icons.blur_on_rounded, label: '混淆'),
+          const SizedBox(height: 14),
+          SlidingSelector(
+            options: const {
+              Obfs.none: '无',
+              Obfs.salamander: 'Salamander',
+              Obfs.gecko: 'Gecko',
+            },
+            value: _obfs,
+            onChanged: (value) => setState(() => _obfs = value),
+          ),
+        ],
+      ),
+    ),
+    if (_obfs != Obfs.none) ...[
+      const SizedBox(height: 12),
+      CardGroup(
+        children: [
+          _Field('混淆密码', _obfsPassword),
+          if (_obfs == Obfs.gecko) ...[
+            _Field(
               '最小包大小',
               _minPacket,
               hint: '512',
               keyboardType: TextInputType.number,
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: _Field(
+            _Field(
               '最大包大小',
               _maxPacket,
               hint: '1200',
               keyboardType: TextInputType.number,
             ),
-          ),
+          ],
         ],
       ),
+    ],
   ];
 }
 
+/// 卡片里的一行输入: 标签在上, 内容在下, 聚焦时整行加深.
 class _Field extends StatelessWidget {
   const _Field(
     this.label,
@@ -212,15 +224,28 @@ class _Field extends StatelessWidget {
   final int? maxLines;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: TextField(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return TextField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
       autocorrect: false,
       enableSuggestions: false,
-      decoration: InputDecoration(labelText: label, hintText: hint),
-    ),
-  );
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        fillColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? colors.surfaceContainerHigh
+              : colors.surfaceContainer,
+        ),
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+      ),
+    );
+  }
 }

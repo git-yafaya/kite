@@ -91,6 +91,11 @@ void main() {
           await gate.future;
           request.response.write('{"now":"x"}');
         }
+        if (request.uri.path == '/traffic') {
+          for (var i = 0; i <= trafficHistoryLength; i++) {
+            request.response.writeln('{"up":$i,"down":0}');
+          }
+        }
         await request.response.close();
       });
 
@@ -104,6 +109,13 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
 
       expect(paths.contains('/traffic'), !stopEarly);
+      // 多推一条, 最早的那条应被挤掉.
+      expect(
+        [for (final item in state.trafficHistory) item.up],
+        stopEarly
+            ? isEmpty
+            : [for (var i = 1; i <= trafficHistoryLength; i++) i],
+      );
       state.dispose();
       await server.close(force: true);
     }, timeout: const Timeout(Duration(seconds: 5)));

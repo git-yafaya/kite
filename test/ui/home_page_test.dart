@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:kite/ui/home_page.dart';
+import 'package:kite/ui/labels.dart';
 import 'package:kite/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,6 +45,8 @@ void main() {
     );
     await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('hk'));
     await tester.pumpAndSettle();
     expect(state.selected, state.nodes.single.id);
@@ -51,12 +54,21 @@ void main() {
     await tester.tap(find.byTooltip('编辑 hk'));
     await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '名称'), 'tokyo');
+    await tester.scrollUntilVisible(
+      find.text('删除节点'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('最大包大小'), findsOneWidget);
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    // 标题和列表各一处.
-    expect(find.text('tokyo'), findsNWidgets(2));
+    expect(find.text('tokyo'), findsOneWidget);
 
-    await tester.tap(find.text('连接'));
+    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.pumpAndSettle();
+    // 连接卡片和节点卡片各一处.
+    expect(find.text('tokyo'), findsNWidgets(2));
+    await tester.tap(find.text('未连接'));
     await tester.pumpAndSettle();
     expect(find.text('连接失败：未授权'), findsOneWidget);
   });

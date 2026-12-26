@@ -11,6 +11,9 @@ class SlidingSelector<T> extends StatelessWidget {
     required this.onChanged,
   });
 
+  static const _height = 48.0;
+  static const _inset = 4.0;
+
   final Map<T, String> options;
   final T value;
   final ValueChanged<T> onChanged;
@@ -20,11 +23,11 @@ class SlidingSelector<T> extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final index = options.keys.toList().indexOf(value);
     return Container(
-      height: 48,
-      padding: const EdgeInsets.all(3),
+      height: _height,
+      padding: const EdgeInsets.all(_inset),
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(10),
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(_height / 2),
       ),
       child: Stack(
         children: [
@@ -37,9 +40,8 @@ class SlidingSelector<T> extends StatelessWidget {
               heightFactor: 1,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outline),
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(_height / 2 - _inset),
                 ),
               ),
             ),
@@ -51,14 +53,18 @@ class SlidingSelector<T> extends StatelessWidget {
                   child: Semantics(
                     selected: key == value,
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(_height / 2 - _inset),
                       onTap: () => onChanged(key),
                       child: Center(
                         child: Text(
                           label,
                           style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: key == value
+                                ? FontWeight.w600
+                                : FontWeight.w400,
                             color: key == value
-                                ? colors.onSurface
+                                ? colors.primary
                                 : colors.onSurfaceVariant,
                           ),
                         ),

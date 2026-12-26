@@ -3,20 +3,23 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+const cardRadius = 24.0;
+const _controlRadius = 16.0;
 const _danger = Color(0xFFB5483A);
 
+// 配色取自阴天的天空和褪色的天青瓷.
 final lightTheme = _buildTheme(
   brightness: Brightness.light,
-  paper: const Color(0xFFF7F5EF),
-  ink: const Color(0xFF2A2B27),
-  accent: const Color(0xFF2D765B),
+  paper: const Color(0xFFFAFBFB),
+  ink: const Color(0xFF1E2A2F),
+  accent: const Color(0xFF2A6B7C),
 );
 
 final darkTheme = _buildTheme(
   brightness: Brightness.dark,
-  paper: const Color(0xFF1A1C1A),
-  ink: const Color(0xFFE8E6DE),
-  accent: const Color(0xFF5EBA98),
+  paper: const Color(0xFF12181B),
+  ink: const Color(0xFFE3E9EA),
+  accent: const Color(0xFF6FB7C8),
 );
 
 /// 系统开启 "减弱动态效果" 时返回零时长.
@@ -31,64 +34,93 @@ ThemeData _buildTheme({
   required Color ink,
   required Color accent,
 }) {
-  final card = mixOklab(paper, ink, 0.05);
-  final raised = mixOklab(card, ink, 0.07);
-  final border = mixOklab(paper, ink, 0.16);
-  final muted = mixOklab(paper, ink, 0.62);
-  final focusedBorder = mixOklab(paper, ink, 0.4);
-  final onAccent = paper;
+  final light = brightness == Brightness.light;
+  // 卡片总比页面亮一层: 浅色把页面压暗, 深色把卡片提亮.
+  final page = light ? mixOklab(paper, ink, 0.06) : paper;
+  final card = light ? paper : mixOklab(paper, ink, 0.08);
+  final raised = mixOklab(card, ink, 0.09);
+  final border = mixOklab(card, ink, 0.16);
+  final muted = mixOklab(paper, ink, 0.72);
+  final danger = mixOklab(_danger, ink, light ? 0.1 : 0.55);
 
   OutlineInputBorder inputBorder(Color color) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(10),
+    borderRadius: BorderRadius.circular(_controlRadius),
     borderSide: BorderSide(color: color),
   );
-  final buttonShape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(10),
-  );
+  const buttonShape = StadiumBorder();
+  const buttonText = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
 
   return ThemeData(
     brightness: brightness,
     colorScheme: ColorScheme(
       brightness: brightness,
       primary: accent,
-      onPrimary: onAccent,
-      secondary: accent,
-      onSecondary: onAccent,
-      error: _danger,
+      onPrimary: paper,
+      // 选中项的淡主色底.
+      primaryContainer: mixOklab(card, accent, light ? 0.12 : 0.2),
+      onPrimaryContainer: ink,
+      secondary: ink,
+      onSecondary: paper,
+      error: danger,
       onError: paper,
-      surface: paper,
+      surface: page,
       onSurface: ink,
       onSurfaceVariant: muted,
       surfaceContainer: card,
       surfaceContainerHigh: raised,
       outline: border,
+      shadow: light ? ink : Colors.black,
     ),
-    scaffoldBackgroundColor: paper,
+    scaffoldBackgroundColor: page,
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     hoverColor: Colors.transparent,
     focusColor: border,
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: ink,
-      selectionColor: mixOklab(paper, accent, 0.3),
+      selectionColor: mixOklab(card, accent, 0.35),
       selectionHandleColor: accent,
     ),
     inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: page,
+      hintStyle: TextStyle(color: muted),
+      labelStyle: TextStyle(color: muted),
+      floatingLabelStyle: TextStyle(color: muted),
       border: inputBorder(border),
       enabledBorder: inputBorder(border),
-      focusedBorder: inputBorder(focusedBorder),
-      errorBorder: inputBorder(_danger),
-      focusedErrorBorder: inputBorder(_danger),
-      floatingLabelStyle: TextStyle(color: muted),
+      focusedBorder: inputBorder(mixOklab(card, ink, 0.4)),
+      errorBorder: inputBorder(danger),
+      focusedErrorBorder: inputBorder(danger),
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: paper,
+      backgroundColor: page,
       foregroundColor: ink,
       scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        color: ink,
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: card,
+      elevation: 0,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: BorderRadius.circular(cardRadius),
+      ),
+      titleTextStyle: TextStyle(
+        color: ink,
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(64, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        textStyle: buttonText,
         shape: buttonShape,
       ),
     ),
@@ -96,13 +128,27 @@ ThemeData _buildTheme({
       style: TextButton.styleFrom(
         minimumSize: const Size(64, 48),
         foregroundColor: ink,
+        textStyle: buttonText,
         shape: buttonShape,
       ),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStatePropertyAll(paper),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? accent
+            : mixOklab(card, ink, 0.45),
+      ),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: ink,
-      contentTextStyle: TextStyle(color: paper),
+      contentTextStyle: TextStyle(color: paper, fontSize: 15),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_controlRadius),
+      ),
     ),
   );
 }

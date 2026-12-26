@@ -1,0 +1,107 @@
+// 大圆角卡片: 可点的卡片按下时略微缩小, 选中时染上主色并描边.
+import 'package:material_ui/material_ui.dart';
+
+import 'theme.dart';
+
+class SoftCard extends StatefulWidget {
+  const SoftCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.selected = false,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final bool selected;
+  final EdgeInsets padding;
+
+  @override
+  State<SoftCard> createState() => _SoftCardState();
+}
+
+class _SoftCardState extends State<SoftCard> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.circular(cardRadius),
+    );
+    return AnimatedScale(
+      scale: _pressed ? 0.98 : 1,
+      duration: motionDuration(context),
+      child: AnimatedContainer(
+        duration: motionDuration(context),
+        decoration: ShapeDecoration(
+          color: widget.selected
+              ? colors.primaryContainer
+              : colors.surfaceContainer,
+          shape: shape.copyWith(
+            side: BorderSide(
+              color: widget.selected
+                  ? colors.primary
+                  : colors.primary.withValues(alpha: 0),
+            ),
+          ),
+          shadows: [
+            BoxShadow(
+              color: colors.shadow.withValues(alpha: 0.06),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: Semantics(
+            button: widget.onTap != null,
+            selected: widget.selected,
+            child: InkWell(
+              customBorder: shape,
+              onTap: widget.onTap,
+              onHighlightChanged: (pressed) =>
+                  setState(() => _pressed = pressed),
+              child: Padding(padding: widget.padding, child: widget.child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片开头的图标和小标题.
+class CardHeader extends StatelessWidget {
+  const CardHeader({super.key, required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: muted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

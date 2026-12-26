@@ -12,7 +12,11 @@ import '../config/singbox_config.dart';
 import '../core/clash_api.dart';
 import '../core/vpn_channel.dart';
 
+export '../core/clash_api.dart' show Traffic;
 export '../core/vpn_channel.dart' show VpnStatus;
+
+/// 网速曲线保留的点数, 内核每秒推送一次.
+const trafficHistoryLength = 60;
 
 const _clashAddress = '127.0.0.1:9797';
 const _nodesKey = 'nodes';
@@ -60,7 +64,7 @@ class AppState extends ChangeNotifier {
 
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
   int _statusRevision = 0;
-  Traffic? _traffic;
+  List<Traffic> _trafficHistory = const [];
   String? _autoPick;
   bool _testing = false;
   final _delays = <String, int?>{};
@@ -72,8 +76,8 @@ class AppState extends ChangeNotifier {
   RouteMode get mode => _mode;
   VpnStatus get status => _status;
 
-  /// 未连接时为 null.
-  Traffic? get traffic => _traffic;
+  /// 最近的网速, 最新的在最后; 未连接时为空.
+  List<Traffic> get trafficHistory => _trafficHistory;
   bool get testing => _testing;
 
   /// 没测过的节点不在表里, 值为 null 表示测试失败.
@@ -167,7 +171,7 @@ class AppState extends ChangeNotifier {
     if (status != VpnStatus.started) {
       unawaited(_trafficSubscription?.cancel());
       _trafficSubscription = null;
-      _traffic = null;
+      _trafficHistory = const [];
       _autoPick = null;
       _delays.clear();
     }
@@ -181,7 +185,8 @@ class AppState extends ChangeNotifier {
     if (revision != _statusRevision) return;
     _autoPick = autoPick;
     _trafficSubscription = _api.traffic().listen((traffic) {
-      _traffic = traffic;
+      final overflow = _trafficHistory.length + 1 - trafficHistoryLength;
+      _trafficHistory = [..._trafficHistory.skip(max(0, overflow)), traffic];
       notifyListeners();
     });
     notifyListeners();
