@@ -43,13 +43,17 @@ class ConfigTab extends StatelessWidget {
                   tooltip: '测出口 IP',
                   icon: Icons.public_rounded,
                   running: state.testingExits,
-                  onPressed: connected ? state.testExits : null,
+                  onPressed: connected
+                      ? state.testExits
+                      : () => showConnectFirst(context),
                 ),
                 _TestButton(
                   tooltip: '测延迟',
                   icon: Icons.bolt_rounded,
                   running: state.testing,
-                  onPressed: connected ? state.testDelays : null,
+                  onPressed: connected
+                      ? state.testDelays
+                      : () => showConnectFirst(context),
                 ),
                 IconButton(
                   tooltip: '添加订阅或节点',
@@ -149,7 +153,7 @@ class _TestButton extends StatelessWidget {
   final String tooltip;
   final IconData icon;
   final bool running;
-  final VoidCallback? onPressed;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) => IconButton(

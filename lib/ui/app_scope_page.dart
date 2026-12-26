@@ -95,6 +95,8 @@ class _AppScopePageState extends State<AppScopePage> {
 
   Widget _content(List<InstalledApp> user, List<InstalledApp> system) {
     final colors = Theme.of(context).colorScheme;
+    final matchingUser = _matching(user);
+    final matchingSystem = _matching(system);
     return CustomScrollView(
       slivers: [
         SliverPadding(
@@ -112,19 +114,32 @@ class _AppScopePageState extends State<AppScopePage> {
             ),
           ),
         ),
-        if (_scope != AppScope.all) ...[
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: SearchField(
+              hint: '搜索',
+              onChanged: (query) => setState(() => _query = query),
+            ),
+          ),
+        ),
+        ..._group(null, matchingUser),
+        ..._group('系统应用', matchingSystem),
+        if (matchingUser.isEmpty && matchingSystem.isEmpty)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            padding: const EdgeInsets.only(top: 48),
             sliver: SliverToBoxAdapter(
-              child: SearchField(
-                hint: '搜索',
-                onChanged: (query) => setState(() => _query = query),
+              child: Center(
+                child: Text(
+                  '没有符合的应用',
+                  style: TextStyle(
+                    fontSize: 16,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
               ),
             ),
           ),
-          ..._group(null, _matching(user)),
-          ..._group('系统应用', _matching(system)),
-        ],
         SliverPadding(
           padding: EdgeInsets.only(
             bottom: 16 + MediaQuery.paddingOf(context).bottom,
@@ -189,11 +204,11 @@ class _AppScopePageState extends State<AppScopePage> {
       ),
       title: Text(app.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       value: _selected.contains(app.package),
-      onChanged: (checked) => setState(
-        () => checked!
-            ? _selected.add(app.package)
-            : _selected.remove(app.package),
-      ),
+      onChanged: (checked) => setState(() {
+        checked! ? _selected.add(app.package) : _selected.remove(app.package);
+        // "全部" 下名单不起作用, 动手挑应用就是要用名单.
+        if (_scope == AppScope.all) _scope = AppScope.include;
+      }),
     ),
   );
 }

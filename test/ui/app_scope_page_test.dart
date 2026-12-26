@@ -10,7 +10,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('搜索并勾选应用, 返回后生效, 已卸载的从名单去掉', (tester) async {
+  /// 用假的已安装应用打开设置页.
+  Future<AppState> openSettings(
+    WidgetTester tester, {
+    required String scope,
+    List<String> selected = const [],
+  }) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -25,20 +30,22 @@ void main() {
     );
     messenger.setMockMethodCallHandler(
       const MethodChannel('kite/apps'),
-      (call) async => call.method == 'icon'
-          // 1x1 透明 PNG.
-          ? base64.decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-            )
-          : [
-              {'package': 'org.browser', 'label': '浏览器', 'system': false},
-              {'package': 'org.chat', 'label': '聊天', 'system': false},
-              {'package': 'android.store', 'label': '商店', 'system': true},
-            ],
+      (call) async => switch (call.method) {
+        // 1x1 透明 PNG.
+        'icon' => base64.decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        ),
+        'list' => [
+          {'package': 'org.browser', 'label': '浏览器', 'system': false},
+          {'package': 'org.chat', 'label': '聊天', 'system': false},
+          {'package': 'android.store', 'label': '商店', 'system': true},
+        ],
+        _ => null,
+      },
     );
     SharedPreferences.setMockInitialValues({
-      'app_scope': 'include',
-      'scoped_apps': ['org.chat', 'org.removed'],
+      'app_scope': scope,
+      'scoped_apps': selected,
     });
     final state = await AppState.load();
     addTearDown(state.dispose);
@@ -54,6 +61,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return state;
+  }
+
+  testWidgets('搜索并勾选应用, 返回后生效, 已卸载的从名单去掉', (tester) async {
+    final state = await openSettings(
+      tester,
+      scope: 'include',
+      selected: ['org.chat', 'org.removed'],
+    );
     expect(find.text('仅 2 个'), findsOneWidget);
 
     await tester.tap(find.text('分应用代理'));
@@ -77,5 +93,17 @@ void main() {
     expect(state.appScope, AppScope.include);
     expect(state.scopedApps, {'org.chat', 'android.store'});
     expect(find.text('仅 2 个'), findsOneWidget);
+  });
+
+  testWidgets('范围是全部时也列出应用, 勾选后改为仅选中', (tester) async {
+    final state = await openSettings(tester, scope: 'all');
+    await tester.tap(find.text('分应用代理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浏览器'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(state.appScope, AppScope.include);
+    expect(state.scopedApps, {'org.browser'});
   });
 }

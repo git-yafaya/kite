@@ -1,9 +1,9 @@
-// 设置标签: 分应用代理, 规则, 外观, 流量去向, 日志, 版本.
+// 设置标签: 分应用代理, 规则, 外观, 流量去向, 日志, 关于.
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'about_page.dart';
 import 'app_scope_page.dart';
-import 'card_group.dart';
 import 'flow_page.dart';
 import 'labels.dart';
 import 'log_page.dart';
@@ -74,20 +74,10 @@ class SettingsTab extends StatelessWidget {
         page: LogPage(state: state),
       ),
       const SizedBox(height: 12),
-      FutureBuilder(
-        future: state.versions,
-        builder: (_, snapshot) {
-          // requireData 会把平台侧的错误原样抛出.
-          final versions = snapshot.connectionState == ConnectionState.done
-              ? snapshot.requireData
-              : null;
-          return CardGroup(
-            children: [
-              _InfoRow('Kite', versions?.app ?? ''),
-              _InfoRow('sing-box 内核', versions?.core ?? ''),
-            ],
-          );
-        },
+      _LinkCard(
+        icon: Icons.info_outline_rounded,
+        label: '关于',
+        page: AboutPage(state: state),
       ),
     ],
   );
@@ -125,30 +115,6 @@ class _LinkCard extends StatelessWidget {
           ),
         ],
       ),
-    ),
-  );
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(16),
-    child: Row(
-      children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 15,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
     ),
   );
 }

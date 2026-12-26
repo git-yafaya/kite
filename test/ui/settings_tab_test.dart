@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('没有节点也能进设置, 切换外观, 看到版本号', (tester) async {
+  testWidgets('没有节点也能进设置, 切换外观, 在关于页看到版本号', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -32,10 +32,12 @@ void main() {
 
     await tester.tap(find.text('设置'));
     await tester.pumpAndSettle();
-    expect(find.text('1.2.3'), findsOneWidget);
-    expect(find.text('1.14.11'), findsOneWidget);
-
     await tester.tap(find.text('深色'));
     expect(state.appearance.value, Appearance.dark);
+
+    await tester.tap(find.text('关于'));
+    await tester.pumpAndSettle();
+    expect(find.text('1.2.3'), findsOneWidget);
+    expect(find.text('1.14.11'), findsOneWidget);
   });
 }

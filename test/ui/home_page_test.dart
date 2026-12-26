@@ -49,6 +49,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.dns_rounded));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('测延迟'));
+    await tester.pumpAndSettle();
+    expect(find.text('请先在首页连接，再测试节点'), findsOneWidget);
     await tester.tap(find.text('hk'));
     await tester.pumpAndSettle();
     expect(state.selected, state.nodes.single.id);
