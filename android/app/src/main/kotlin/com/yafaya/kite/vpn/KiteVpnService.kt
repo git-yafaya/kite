@@ -82,7 +82,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 server.startOrReloadService(config, OverrideOptions())
                 commandServer = server
                 applySelection(json)
-                monitor = VpnMonitor(this, notification, nodeNames, previous).also { it.start() }
+                monitor = VpnMonitor(this, server, notification, nodeNames, previous).also { it.start() }
                 VpnState.post(VpnStatus.started)
             } catch (e: Exception) {
                 Log.e("Kite", "start kernel", e)

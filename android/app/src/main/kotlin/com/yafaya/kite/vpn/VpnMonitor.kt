@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import io.nekohasekai.libbox.CommandClientOptions
+import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OutboundGroup
@@ -20,6 +21,7 @@ import java.util.concurrent.TimeUnit
 
 internal class VpnMonitor(
     private val service: Service,
+    server: CommandServer,
     private val notification: VpnNotification,
     private val names: Map<String, String>,
     previous: Bytes,
@@ -39,18 +41,25 @@ internal class VpnMonitor(
     private var title = "已连接"
     private var speed = Bytes()
 
-    private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = kernelThread.execute {
-            if (closed) return@execute
-            if (intent.action == Intent.ACTION_SCREEN_ON) resume() else pause()
-        }
+    private val power = service.getSystemService(PowerManager::class.java)
+    private val powerState = VpnPower(
+        setIdle = { if (it) server.pause() else server.wake() },
+        setSampling = { if (it) startSampling() else stopSampling() },
+    )
+    private val powerEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = kernelThread.execute(::syncPower)
+    }
+
+    private fun syncPower() {
+        if (!closed) powerState.sync(power.isInteractive, power.isDeviceIdleMode)
     }
 
     fun start() {
         try {
             client.connect()
-            service.registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+            service.registerReceiver(powerEvents, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             })
         } catch (e: Exception) {
             // start 成功后服务才会持有这个监测器，失败时由这里释放客户端。
@@ -58,14 +67,11 @@ internal class VpnMonitor(
             client.disconnect()
             throw e
         }
-        // 等服务发出 started 再推首帧，避免界面在 starting 期间丢掉重载前的累计值。
-        kernelThread.execute {
-            if (!closed && service.getSystemService(PowerManager::class.java).isInteractive) resume()
-        }
+        // 重载会换一个内核实例。等服务发出 started 再同步当前待机状态和首帧流量。
+        kernelThread.execute(::syncPower)
     }
 
-    private fun resume() {
-        if (ticker != null) return
+    private fun startSampling() {
         // 熄屏期间的字节属于总量，不应全部画成亮屏后第一秒的速度。
         publish(TrafficSample(Bytes(), traffic.sample().total))
         ticker = kernelThread.scheduleAtFixedRate({
@@ -82,7 +88,7 @@ internal class VpnMonitor(
         syncRecovery()
     }
 
-    private fun pause() {
+    private fun stopSampling() {
         ticker?.cancel(false)
         ticker = null
         syncRecovery()
@@ -120,8 +126,8 @@ internal class VpnMonitor(
     fun close() {
         closed = true
         callbacks.detach()
-        pause()
-        service.unregisterReceiver(screen)
+        stopSampling()
+        service.unregisterReceiver(powerEvents)
         client.disconnect()
     }
 
