@@ -8,6 +8,7 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.RoutePrefixIterator
@@ -41,7 +42,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
 
     private val notification by lazy { VpnNotification(this, Intent(this, KiteVpnService::class.java).setAction(ACTION_STOP)) }
     private var commandServer: CommandServer? = null
-    private var monitor: VpnMonitor? = null
+    @Volatile private var monitor: VpnMonitor? = null
     // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
     @Volatile private var tun: ParcelFileDescriptor? = null
 
@@ -132,6 +133,14 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     }
 
     // ---- PlatformInterface 中与 VPN 相关的部分 ----
+
+    override fun findConnectionOwner(
+        ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int,
+    ): ConnectionOwner {
+        // DNS 在路由层直接被接管，不会发出普通连接事件。只记请求时间，不收集域名或应用信息。
+        if (destinationPort == 53) monitor?.onDnsRequest()
+        return super<PlatformDefaults>.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort)
+    }
 
     override fun autoDetectInterfaceControl(fd: Int) {
         check(protect(fd)) { "protect socket $fd failed" }

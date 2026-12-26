@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
 import io.nekohasekai.libbox.CommandClientHandler
 import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
@@ -27,9 +29,13 @@ internal class VpnMonitor(
     previous: Bytes,
 ) : CommandClientHandler {
     private val traffic = ProxyTraffic(previous)
+    private val recovery = AutoRecovery()
+    private var autoNode: String? = null
+    private var directMode = false
     private val client = Libbox.newCommandClient(this, CommandClientOptions().apply {
         addCommand(Libbox.CommandConnections)
         addCommand(Libbox.CommandGroup)
+        addCommand(Libbox.CommandClashMode)
     })
     private var ticker: ScheduledFuture<*>? = null
     private var closed = false
@@ -59,13 +65,27 @@ internal class VpnMonitor(
         // 熄屏期间的字节属于总量，不应全部画成亮屏后第一秒的速度。
         publish(TrafficSample(Bytes(), traffic.sample().total))
         ticker = kernelThread.scheduleAtFixedRate({
-            publish(traffic.sample())
+            val sample = traffic.sample()
+            publish(sample)
+            if (recovery.needsProbe(SystemClock.elapsedRealtime(), sample.speed.down)) {
+                try {
+                    client.urlTest("auto")
+                } catch (e: Exception) {
+                    Log.w("Kite", "自动组测速请求失败", e)
+                }
+            }
         }, 1, 1, TimeUnit.SECONDS)
+        syncRecovery()
     }
 
     private fun pause() {
         ticker?.cancel(false)
         ticker = null
+        syncRecovery()
+    }
+
+    private fun syncRecovery() {
+        recovery.watch(if (ticker != null && !directMode && names.size > 1) autoNode else null)
     }
 
     private fun publish(sample: TrafficSample) {
@@ -100,8 +120,11 @@ internal class VpnMonitor(
         client.disconnect()
     }
 
+    fun onDnsRequest() = recovery.onDns(SystemClock.elapsedRealtime())
+
     override fun writeConnectionEvents(events: ConnectionEvents) {
         val iterator = events.iterator()
+        val snapshot = events.reset
         while (iterator.hasNext()) {
             val event = iterator.next()
             val id = event.getID()
@@ -113,10 +136,12 @@ internal class VpnMonitor(
                         traffic.forget(id)
                         continue
                     }
-                    traffic.record(
-                        id, item.inbound, item.outboundType, Bytes(item.uplinkTotal, item.downlinkTotal),
-                        event.type.toLong() == Libbox.ConnectionEventClosed || item.closedAt != 0L,
-                    )
+                    val ended = event.type.toLong() == Libbox.ConnectionEventClosed || item.closedAt != 0L
+                    val inbound = item.inbound
+                    traffic.record(id, inbound, item.outboundType, Bytes(item.uplinkTotal, item.downlinkTotal), ended)
+                    if (!ended && !snapshot && inbound == "tun-in" && (item.network == "tcp" || item.protocol == "quic")) {
+                        recovery.onConnect(item.outbound, SystemClock.elapsedRealtime())
+                    }
                 }
             }
         }
@@ -135,6 +160,8 @@ internal class VpnMonitor(
         }
         kernelThread.execute {
             if (closed) return@execute
+            autoNode = if (tag == "auto") autoId else null
+            syncRecovery()
             VpnState.postGroup(name, autoId)
             title = name
             if (ticker != null) notification.render(title, speed)
@@ -147,7 +174,10 @@ internal class VpnMonitor(
     override fun clearLogs() {}
     override fun writeLogs(messageList: LogIterator) {}
     override fun writeOutbounds(message: OutboundGroupItemIterator) {}
-    override fun initializeClashMode(modeList: StringIterator, currentMode: String) {}
-    override fun updateClashMode(newMode: String) {}
+    override fun initializeClashMode(modeList: StringIterator, currentMode: String) = updateClashMode(currentMode)
+    override fun updateClashMode(newMode: String) = kernelThread.execute {
+        directMode = newMode == "Direct"
+        syncRecovery()
+    }
     override fun writeStatus(message: StatusMessage) {}
 }
