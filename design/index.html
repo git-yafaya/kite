@@ -18,6 +18,7 @@
   --hero: var(--accent); --on-hero: var(--paper);
   --danger: color-mix(in oklab, #B5483A, var(--ink) 10%);
   --shadow: var(--ink); --cloud: color-mix(in oklab, var(--tint), var(--paper) 65%);
+  --dialog: var(--card); --scrim: rgb(0 0 0 / .38);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -28,6 +29,7 @@
   --hero: color-mix(in oklab, var(--paper), var(--accent) 45%); --on-hero: var(--ink);
   --danger: color-mix(in oklab, #B5483A, var(--ink) 55%);
   --shadow: #000; --cloud: color-mix(in oklab, var(--tint), var(--ink) 9%);
+  --dialog: color-mix(in oklab, var(--card), var(--ink) 6%); --scrim: rgb(0 0 0 / .6);
   color-scheme: dark;
 }
 :root {
@@ -225,15 +227,21 @@ button.card .card-head { height: 21px; }
 [aria-checked="true"] > .switch::after { transform: translateX(20px); scale: 1.5; }
 
 /* ---------- 弹窗和底部提示: dialogs.dart, messages.dart ---------- */
-.scrim { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 24px 40px; background: rgb(0 0 0 / .38); visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
+.scrim { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: 24px 40px; background: var(--scrim); visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
 .scrim.open { visibility: visible; opacity: 1; transition-delay: 0s; }
-.dialog { width: 100%; padding: 24px; border-radius: var(--radius); background: var(--card); transform: scale(.96); transition: transform var(--time); }
+.dialog { width: 100%; padding: 24px; border-radius: var(--radius); background: var(--dialog); transform: scale(.96); transition: transform var(--time); }
 .scrim.open .dialog { transform: none; }
 .dialog h2 { font-size: 20px; line-height: 29px; font-weight: 600; }
-.dialog textarea { display: block; height: 126px; margin-top: 16px; padding: 14px 15px; border: 1px solid var(--border); border-radius: 16px; background: var(--page); line-height: 24px; }
-.dialog textarea:focus { border-color: color-mix(in oklab, var(--card), var(--ink) 40%); }
-.dialog textarea.bad { border-color: var(--danger); }
-.dialog p { padding: 4px 16px 0; font-size: 12px; color: var(--danger); }
+/* 添加弹窗: 从上到下一列, 输入框随内容长高 */
+.add { padding: 24px 20px 8px; }
+.add h2 { padding: 0 4px; }
+.add textarea { display: block; field-sizing: content; min-height: 80px; max-height: 176px; margin-top: 16px; padding: 16px; border: 1px solid transparent; border-radius: 16px; background: var(--page); line-height: 24px; overflow-wrap: anywhere; scrollbar-width: none; }
+.add textarea:focus { border-color: var(--border); }
+.add textarea.bad { border-color: var(--danger); }
+.add p { padding: 8px 4px 0; font-size: 13px; line-height: 18px; color: var(--danger); }
+.add .btn { display: block; width: 100%; }
+.add .fill { height: 52px; border-radius: 26px; margin-top: 16px; }
+.add .plain { margin-top: 4px; font-size: 15px; font-weight: 500; color: var(--muted); }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .snack { position: absolute; inset: auto 16px 100px; z-index: 7; padding: 14px 16px; border-radius: 16px; background: var(--ink); color: var(--paper); font-size: 15px; visibility: hidden; opacity: 0; transition: opacity var(--time), visibility 0s var(--time); }
 .snack.open { visibility: visible; opacity: 1; transition-delay: 0s; }
@@ -408,11 +416,12 @@ button.card .card-head { height: 21px; }
   </section>
 
   <!-- 添加订阅或节点 -->
-  <div class="scrim" id="importDialog"><div class="dialog" role="dialog" aria-label="添加订阅或节点">
+  <div class="scrim" id="importDialog"><div class="dialog add" role="dialog" aria-label="添加订阅或节点">
     <h2>添加订阅或节点</h2>
-    <textarea id="importText" placeholder="粘贴订阅地址、分享链接或 JSON" spellcheck="false"></textarea>
+    <textarea id="importText" rows="2" placeholder="粘贴订阅地址、分享链接或 JSON" spellcheck="false"></textarea>
     <p id="importError" hidden></p>
-    <div class="actions"><button class="btn" data-act="manual">手动填写</button><button class="btn fill" data-act="doImport">导入</button></div>
+    <button class="btn fill" data-act="doImport">导入</button>
+    <button class="btn plain" data-act="manual">手动填写</button>
   </div></div>
 
   <!-- 确认删除 -->
