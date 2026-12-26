@@ -19,7 +19,7 @@ class VpnController {
 
   final VpnChannel _vpn;
   final ClashApi _api;
-  final LaunchConfig? Function() _snapshot;
+  final Future<LaunchConfig?> Function() _snapshot;
 
   VpnStatus status = VpnStatus.stopped;
   final _initial = Completer<void>();
@@ -58,7 +58,7 @@ class VpnController {
     final changes = {..._changes};
     _changes.clear();
     try {
-      final config = _snapshot();
+      final config = await _snapshot();
       final running = status == VpnStatus.started;
       if (config == null) {
         await _vpn.clearConfig();

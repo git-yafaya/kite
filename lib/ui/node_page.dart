@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config/hysteria2.dart';
 import '../config/node.dart';
+import '../config/node_parser.dart';
 import '../state/app_state.dart';
 import 'card_group.dart';
 import 'dialogs.dart';
@@ -27,10 +28,21 @@ class NodePage extends StatefulWidget {
 class _NodePageState extends State<NodePage> {
   late final Map<String, dynamic> _outbound =
       widget.node?.outbound ?? const {'type': 'hysteria2'};
-  late final bool _isHysteria2 = _outbound['type'] == 'hysteria2';
-  late final Hysteria2Fields _initial = _isHysteria2
-      ? Hysteria2Fields.fromOutbound(_outbound)
-      : const Hysteria2Fields();
+  late final Hysteria2Fields? _form = _readForm();
+  bool get _isHysteria2 => _form != null;
+  Hysteria2Fields get _initial => _form ?? const Hysteria2Fields();
+  bool _saving = false;
+  String? _error;
+
+  Hysteria2Fields? _readForm() {
+    if (_outbound['type'] != 'hysteria2') return null;
+    try {
+      return Hysteria2Fields.fromOutbound(_outbound);
+    } on FormatException {
+      // 旧版 JSON 编辑器可能保存过无法填入表单的字段。保留原文供修正或删除。
+      return null;
+    }
+  }
 
   late final _name = TextEditingController(text: widget.node?.name);
   late final _server = TextEditingController(text: _initial.server);
@@ -65,13 +77,7 @@ class _NodePageState extends State<NodePage> {
   }
 
   Map<String, dynamic> _readOutbound() {
-    if (!_isHysteria2) {
-      final Object? json = jsonDecode(_json.text);
-      if (json is! Map<String, dynamic> || json['type'] is! String) {
-        throw const FormatException('出站缺少 type 字段');
-      }
-      return json;
-    }
+    if (!_isHysteria2) return parseOutbound(_json.text);
     return Hysteria2Fields(
       server: _server.text.trim(),
       ports: _ports.text.trim(),
@@ -85,26 +91,39 @@ class _NodePageState extends State<NodePage> {
     ).applyTo(_outbound);
   }
 
-  Future<void> _save() async {
-    final Map<String, dynamic> outbound;
-    try {
-      outbound = _readOutbound();
-    } on FormatException catch (error) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
-      return;
-    }
+  Node _readNode() {
+    final outbound = _readOutbound();
     final typedName = _name.text.trim();
     final name = typedName.isEmpty
         ? '${outbound['server'] ?? outbound['type']}'
         : typedName;
     final id = widget.node?.id;
-    final node = id == null
+    return id == null
         ? Node.create(name: name, outbound: outbound)
         : Node(id: id, name: name, outbound: outbound);
+  }
+
+  Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
-    Navigator.pop(context);
-    await showVpnError(messenger, widget.state.saveNode(node));
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await showVpnError(messenger, widget.state.saveNode(_readNode()));
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
+    } on FormatException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = error.message;
+      });
+      if (_isHysteria2) {
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
   }
 
   Future<void> _delete(Node node) async {
@@ -121,7 +140,10 @@ class _NodePageState extends State<NodePage> {
       appBar: AppBar(
         title: Text(node == null ? '新建节点' : '编辑节点'),
         actions: [
-          TextButton(onPressed: _save, child: const Text('保存')),
+          TextButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? '保存中' : '保存'),
+          ),
           const SizedBox(width: 8),
         ],
       ),
@@ -133,12 +155,27 @@ class _NodePageState extends State<NodePage> {
             const SizedBox(height: 12),
             if (_isHysteria2)
               ..._hysteria2Fields()
-            else
+            else ...[
               CardGroup(children: [_Field('JSON', _json, maxLines: null)]),
+              if (_error case final error?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
             const SizedBox(height: 12),
             if (node != null)
               TextButton(
-                onPressed: () => _delete(node),
+                onPressed: _saving ? null : () => _delete(node),
                 style: TextButton.styleFrom(
                   foregroundColor: Theme.of(context).colorScheme.error,
                 ),

@@ -1,0 +1,182 @@
+// 节点、订阅和选择一起保存。只有通过检查的数据才交给 VPN 控制器。
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config/node.dart';
+import '../config/node_parser.dart';
+import '../config/singbox_config.dart';
+import '../config/subscription.dart';
+import '../core/subscription_client.dart';
+
+/// 旧数据仍有问题。允许继续编辑，但不能覆盖上次能用的启动配置。
+class ConfigNotApplied implements Exception {
+  const ConfigNotApplied(this.reason);
+  final String reason;
+}
+
+class NodeStore {
+  NodeStore(this._prefs, this._check, this._changed, this._apply)
+    : nodes = [
+        for (final row in jsonDecode(_prefs.getString('nodes') ?? '[]') as List)
+          Node.fromJson(row as Map<String, dynamic>),
+      ],
+      subscriptions = [
+        for (final row
+            in jsonDecode(_prefs.getString('subscriptions') ?? '[]') as List)
+          Subscription.fromJson(row as Map<String, dynamic>),
+      ],
+      selected = _prefs.getString('selected') ?? autoTag;
+
+  final SharedPreferences _prefs;
+  final Future<void> Function(List<Node>) _check;
+  final void Function() _changed;
+  final Future<void> Function() _apply;
+  List<Node> nodes;
+  List<Subscription> subscriptions;
+  String selected;
+  final refreshing = <String>{};
+
+  Future<void> _editing = Future.value();
+  bool _checked = false;
+  String? _problem;
+
+  Future<void> select(String id) {
+    selected = id;
+    _changed();
+    return _prefs.setString('selected', id);
+  }
+
+  Future<void> importText(String text) {
+    final added = parseNodes(text);
+    return _edit(() => _save([...nodes, ...added], added));
+  }
+
+  Future<void> save(Node node) => _edit(() {
+    final index = nodes.indexWhere((other) => other.id == node.id);
+    final next = index < 0 ? [...nodes, node] : ([...nodes]..[index] = node);
+    return _save(next, [node]);
+  });
+
+  Future<void> remove(String id) => _edit(
+    () => _save([
+      for (final node in nodes)
+        if (node.id != id) node,
+    ], const []),
+  );
+
+  Future<int> addSubscription(Uri url) async {
+    final existing = subscriptions.where((s) => s.url == url).firstOrNull;
+    if (existing != null) return refresh(existing);
+    final result = parseSubscription(await fetchSubscription(url));
+    final source = Subscription.create(url);
+    await _edit(() => _replace(source.id, result.nodes, add: source));
+    return result.skipped;
+  }
+
+  Future<int> refresh(Subscription source) async {
+    refreshing.add(source.id);
+    _changed();
+    try {
+      final result = parseSubscription(await fetchSubscription(source.url));
+      await _edit(() => _replace(source.id, result.nodes));
+      return result.skipped;
+    } finally {
+      refreshing.remove(source.id);
+      _changed();
+    }
+  }
+
+  Future<void> removeSubscription(String id) => _edit(
+    () => _save(
+      [
+        for (final node in nodes)
+          if (node.subscriptionId != id) node,
+      ],
+      const [],
+      sources: [
+        for (final source in subscriptions)
+          if (source.id != id) source,
+      ],
+    ),
+  );
+
+  Future<bool> _replace(
+    String id,
+    List<Node> fresh, {
+    Subscription? add,
+  }) async {
+    final old = nodes.where((node) => node.subscriptionId == id).toList();
+    final adopted = adoptNodes(subscriptionId: id, old: old, fresh: fresh);
+    if (jsonEncode(adopted) == jsonEncode(old)) return false;
+    return _save(
+      [
+        for (final node in nodes)
+          if (node.subscriptionId != id) node,
+        ...adopted,
+      ],
+      adopted,
+      sources: add == null ? null : [...subscriptions, add],
+    );
+  }
+
+  // 下载可并行。校验期间另一份订阅可能已返回，下一次编辑要基于最新列表。
+  Future<void> _edit(Future<bool> Function() write) async {
+    final previous = _editing;
+    final done = Completer<void>();
+    _editing = done.future;
+    try {
+      await previous;
+      if (!await write()) return;
+    } finally {
+      done.complete();
+    }
+    await _apply();
+  }
+
+  Future<bool> _save(
+    List<Node> next,
+    List<Node> input, {
+    List<Subscription>? sources,
+  }) async {
+    String? problem;
+    if (next.isNotEmpty) {
+      try {
+        await _check(next);
+      } on FormatException catch (error) {
+        // 整份失败时才单独核对新输入，避免一个旧坏节点阻止用户修复其余节点。
+        if (input.length == next.length) rethrow;
+        if (input.isNotEmpty) await _check(input);
+        problem = error.message;
+      }
+    }
+    _checked = true;
+    _problem = problem;
+    nodes = next;
+    if (sources != null) subscriptions = sources;
+    final reset =
+        selected != autoTag && !nodes.any((node) => node.id == selected);
+    if (reset) selected = autoTag;
+    if (sources != null) {
+      await _prefs.setString('subscriptions', jsonEncode(sources));
+    }
+    if (reset) await _prefs.setString('selected', selected);
+    await _prefs.setString('nodes', jsonEncode(nodes));
+    return true;
+  }
+
+  Future<void> ensureApplicable() async {
+    await _editing;
+    // 从本机加载的旧数据，首次实际使用时检查。
+    if (!_checked && nodes.isNotEmpty) {
+      try {
+        await _check(nodes);
+      } on FormatException catch (error) {
+        _problem = error.message;
+      }
+      _checked = true;
+    }
+    if (_problem case final reason?) throw ConfigNotApplied(reason);
+  }
+}

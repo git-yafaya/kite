@@ -13,6 +13,10 @@ void main() {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (_) async => null,
+    );
     tester.binding.defaultBinaryMessenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),
       MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
@@ -25,7 +29,7 @@ void main() {
         {
           'id': '1',
           'name': '手动',
-          'outbound': {'type': 'hysteria2'},
+          'outbound': {'type': 'hysteria2', 'server': 'node.example'},
         },
         {
           'id': '2',

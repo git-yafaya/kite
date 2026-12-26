@@ -58,7 +58,10 @@ class DashboardTab extends StatelessWidget {
                   RouteMode.direct: '直连',
                 },
                 value: state.mode,
-                onChanged: state.setMode,
+                onChanged: (mode) => showVpnError(
+                  ScaffoldMessenger.of(context),
+                  state.setMode(mode),
+                ),
               ),
             ],
           ),
@@ -119,7 +122,8 @@ class _NodeCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (state.status == VpnStatus.started) _delayButton(colors),
+                if (state.status == VpnStatus.started)
+                  _delayButton(context, colors),
               ],
             ),
           ),
@@ -128,10 +132,12 @@ class _NodeCard extends StatelessWidget {
     );
   }
 
-  Widget _delayButton(ColorScheme colors) {
+  Widget _delayButton(BuildContext context, ColorScheme colors) {
     final id = activeNode(state)?.id;
     return TextButton(
-      onPressed: state.testing ? null : state.testDelays,
+      onPressed: state.testing
+          ? null
+          : () => showTestError(context, state.testDelays()),
       style: TextButton.styleFrom(
         padding: const EdgeInsets.only(left: 16),
         alignment: Alignment.centerRight,

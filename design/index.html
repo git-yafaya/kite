@@ -219,6 +219,8 @@ button.card .card-head { height: 21px; }
 .field:focus-within { background: var(--raised); }
 .field span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); margin-bottom: 2px; }
 .field input { height: 22px; display: block; }
+.field textarea { display: block; width: 100%; resize: vertical; line-height: 1.5; }
+#nodeError { color: var(--danger); font-size: 13px; margin: 0 4px; }
 .toggle { display: flex; align-items: center; width: 100%; height: 56px; padding: 0 16px; }
 .switch { position: relative; width: 52px; height: 32px; border-radius: 16px; background: color-mix(in oklab, var(--card), var(--ink) 45%); transition: background-color var(--time); }
 .switch::after { content: ""; position: absolute; left: 8px; top: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--paper); transition: transform var(--time), scale var(--time); }
@@ -464,14 +466,15 @@ button.card .card-head { height: 21px; }
     <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2 id="nodeTitle"></h2><button class="btn" data-act="saveNode">保存</button></div>
     <div class="body stack">
       <div class="card group"><label class="field"><span>名称</span><input id="fName"></label></div>
-      <div class="card group">
+      <div class="card group" id="jsonFields" hidden><label class="field"><span>JSON</span><textarea id="fJson" rows="10" spellcheck="false"></textarea></label></div>
+      <div class="card group" id="serverFields">
         <label class="field"><span>服务器地址</span><input id="fServer"></label>
         <label class="field"><span>端口</span><input id="fPort" placeholder="443 或 443,5000-6000"></label>
         <label class="field"><span>密码</span><input id="fPassword"></label>
         <label class="field"><span>SNI</span><input id="fSni"></label>
         <button class="toggle" role="switch" aria-checked="false" data-act="toggle"><span class="grow">跳过证书验证</span><span class="switch"></span></button>
       </div>
-      <div class="card">
+      <div class="card" id="obfsChoice">
         <div class="card-head"><svg class="ic"><use href="#i-blur-on"/></svg><span class="grow">混淆</span></div>
         <div class="seg" data-seg="obfs" role="radiogroup" aria-label="混淆"><button data-v="none">无</button><button data-v="salamander">Salamander</button><button data-v="gecko">Gecko</button></div>
       </div>
@@ -480,6 +483,7 @@ button.card .card-head { height: 21px; }
         <label class="field" data-gecko><span>最小包大小</span><input placeholder="512"></label>
         <label class="field" data-gecko><span>最大包大小</span><input placeholder="1200"></label>
       </div>
+      <p id="nodeError" role="alert" hidden></p>
       <button class="btn danger" style="width:100%" data-act="deleteNode" id="deleteNode">删除节点</button>
     </div>
   </section>
@@ -689,10 +693,15 @@ function runTest(flag, result, read) {
 
 function openNode(node) {
   state.editing = node;
+  const jsonEditor = node?.type === 'VLESS';
+  $('jsonFields').hidden = !jsonEditor;
+  $('serverFields').hidden = $('obfsChoice').hidden = jsonEditor;
+  $('nodeError').hidden = true;
+  $('fJson').value = jsonEditor ? JSON.stringify({ type: 'vless', server: 'node.example.com', server_port: 443, tls: { enabled: true }, transport: { type: 'ws' } }, null, 2) : '';
   $('nodeTitle').textContent = node ? '编辑节点' : '新建节点';
   $('fName').value = node?.name ?? ''; $('fServer').value = node ? 'node.example.com' : ''; $('fPort').value = node ? '443' : '';
   $('fPassword').value = node ? 'demo' : ''; $('fSni').value = node ? 'node.example.com' : '';
-  $('deleteNode').hidden = !node; state.seg.obfs = node ? 'gecko' : 'none';
+  $('deleteNode').hidden = !node; state.seg.obfs = node && !jsonEditor ? 'gecko' : 'none';
   open('nodePage');
 }
 
@@ -718,6 +727,17 @@ const acts = {
   manual() { back(); openNode(null); },
   edit: b => openNode(state.nodes.find(n => n.id === b.dataset.id)),
   saveNode() {
+    if (!$('jsonFields').hidden) {
+      try {
+        const input = JSON.parse($('fJson').value);
+        if (!input.type) throw Error('出站缺少 type 字段');
+        if (input.server_port === 0) throw Error('端口有误: 0');
+      } catch (error) {
+        $('nodeError').textContent = error.message;
+        $('nodeError').hidden = false;
+        return;
+      }
+    }
     const name = $('fName').value.trim() || $('fServer').value.trim() || '新节点';
     if (state.editing) state.editing.name = name;
     else state.nodes.push({ id: 'n' + Date.now(), name, type: 'Hysteria2', ms: 88, exit: 'JP 203.0.113.40' });

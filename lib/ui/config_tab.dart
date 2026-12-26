@@ -100,7 +100,8 @@ class ConfigTab extends StatelessWidget {
       result: delayLabel(state, pick?.id),
       resultColor: _delayColor(context, pick?.id),
       selected: state.selected == autoTag,
-      onTap: () => state.select(autoTag),
+      onTap: () =>
+          showVpnError(ScaffoldMessenger.of(context), state.select(autoTag)),
     );
   }
 
@@ -126,7 +127,8 @@ class ConfigTab extends StatelessWidget {
       result: delayLabel(state, node.id),
       resultColor: _delayColor(context, node.id),
       selected: state.selected == node.id,
-      onTap: () => state.select(node.id),
+      onTap: () =>
+          showVpnError(ScaffoldMessenger.of(context), state.select(node.id)),
       // 订阅节点刷新时会被覆盖, 改了也留不住.
       action: node.subscriptionId == null
           ? IconButton(

@@ -6,18 +6,19 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/config_error.dart';
+import '../config/hysteria2.dart';
 import '../config/node.dart';
-import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
 import '../config/site_rule.dart';
 import '../config/subscription.dart';
 import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/installed_apps.dart';
-import '../core/subscription_client.dart';
 import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
 import 'flow_log.dart';
+import 'node_store.dart';
 import 'node_tests.dart';
 import 'vpn_controller.dart';
 
@@ -28,6 +29,7 @@ export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/system_channel.dart' show TileResult;
 export '../core/vpn_channel.dart' show VpnStatus;
 export 'flow_log.dart' show DirectReason, SiteFlow;
+export 'node_store.dart' show ConfigNotApplied;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
@@ -36,9 +38,6 @@ const trafficHistoryLength = 60;
 enum Appearance { system, light, dark }
 
 const _clashAddress = '127.0.0.1:9797';
-const _nodesKey = 'nodes';
-const _subscriptionsKey = 'subscriptions';
-const _selectedKey = 'selected';
 const _modeKey = 'mode';
 const _appScopeKey = 'app_scope';
 const _scopedAppsKey = 'scoped_apps';
@@ -54,18 +53,7 @@ const Traffic _noTraffic = (up: 0, down: 0);
 
 class AppState extends ChangeNotifier {
   AppState._(this._prefs, this._vpn, this._api)
-    : _nodes = [
-        for (final json
-            in jsonDecode(_prefs.getString(_nodesKey) ?? '[]') as List)
-          Node.fromJson(json as Map<String, dynamic>),
-      ],
-      _subscriptions = [
-        for (final json
-            in jsonDecode(_prefs.getString(_subscriptionsKey) ?? '[]') as List)
-          Subscription.fromJson(json as Map<String, dynamic>),
-      ],
-      _selected = _prefs.getString(_selectedKey) ?? autoTag,
-      _mode = RouteMode.values.byName(
+    : _mode = RouteMode.values.byName(
         _prefs.getString(_modeKey) ?? RouteMode.rule.name,
       ),
       _appScope = AppScope.values.byName(
@@ -112,10 +100,11 @@ class AppState extends ChangeNotifier {
   late final StreamSubscription<VpnEvent> _statusSubscription;
   StreamSubscription<Traffic>? _trafficSubscription;
 
-  List<Node> _nodes;
-  List<Subscription> _subscriptions;
-  final _refreshing = <String>{};
-  String _selected;
+  late final _store = NodeStore(_prefs, _checkNodes, notifyListeners, () {
+    _tests.invalidate(nodesChanged: true);
+    notifyListeners();
+    return _controller.apply(VpnChange.reload);
+  });
   RouteMode _mode;
   final _installedApps = InstalledApps();
   final _system = SystemChannel();
@@ -137,14 +126,14 @@ class AppState extends ChangeNotifier {
   Traffic _trafficTotal = _noTraffic;
   String? _autoPick;
 
-  List<Node> get nodes => _nodes;
-  List<Subscription> get subscriptions => _subscriptions;
+  List<Node> get nodes => _store.nodes;
+  List<Subscription> get subscriptions => _store.subscriptions;
 
   /// 正在刷新的订阅 id.
-  Set<String> get refreshing => _refreshing;
+  Set<String> get refreshing => _store.refreshing;
 
   /// 选中的节点 id, 或 [autoTag].
-  String get selected => _selected;
+  String get selected => _store.selected;
   RouteMode get mode => _mode;
   VpnStatus get status => _controller.status;
 
@@ -184,38 +173,61 @@ class AppState extends ChangeNotifier {
   Map<String, ExitIp?> get exits => _tests.exits;
 
   /// 选中 "自动" 时内核实际使用的节点.
-  Node? get autoPick =>
-      _nodes.where((node) => node.id == _autoPick).firstOrNull;
+  Node? get autoPick => nodes.where((node) => node.id == _autoPick).firstOrNull;
 
   Future<void> connect() => _controller.apply(VpnChange.connect);
 
   /// 界面显示后调用一次, 按设置自动连接.
   Future<void> launched() async {
     await _controller.statusKnown;
-    if (_connectOnLaunch && _nodes.isNotEmpty && status == VpnStatus.stopped) {
+    if (_connectOnLaunch && nodes.isNotEmpty && status == VpnStatus.stopped) {
       await connect();
     }
   }
 
-  LaunchConfig? _launchConfig() {
-    if (_nodes.isEmpty) return null;
-    return (
-      json: jsonEncode(
-        buildConfig(
-          nodes: _nodes,
-          selected: _selected,
-          mode: _mode,
-          clashAddress: _clashAddress,
-          clashSecret: _api.secret,
-          appScope: _appScope,
-          scopedApps: _scopedApps,
-          siteRules: _siteRules,
-          blockAds: _blockAds,
+  Map<String, dynamic> _config(List<Node> candidates) => buildConfig(
+    nodes: candidates,
+    selected: candidates.any((n) => n.id == selected) ? selected : autoTag,
+    mode: _mode,
+    clashAddress: _clashAddress,
+    clashSecret: _api.secret,
+    appScope: _appScope,
+    scopedApps: _scopedApps,
+    siteRules: _siteRules,
+    blockAds: _blockAds,
+  );
+
+  Future<void> _checkNodes(List<Node> candidates) async {
+    for (final node in candidates) {
+      if (node.outbound['type'] != 'hysteria2') continue;
+      try {
+        Hysteria2Fields.fromOutbound(node.outbound).checkedServerFields();
+      } on FormatException catch (error) {
+        throw FormatException('节点「${node.name}」：${error.message}');
+      }
+    }
+    final config = _config(candidates);
+    try {
+      await _vpn.checkConfig(jsonEncode(config));
+    } on FormatException catch (error) {
+      throw FormatException(
+        describeConfigError(
+          error.message,
+          candidates,
+          config['outbounds'] as List,
         ),
-      ),
-      names: {for (final node in _nodes) node.id: node.name},
+      );
+    }
+  }
+
+  Future<LaunchConfig?> _launchConfig() async {
+    await _store.ensureApplicable();
+    if (nodes.isEmpty) return null;
+    return (
+      json: jsonEncode(_config(nodes)),
+      names: {for (final node in nodes) node.id: node.name},
       mode: _mode,
-      selected: _selected,
+      selected: selected,
     );
   }
 
@@ -325,106 +337,26 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> select(String tag) async {
-    _selected = tag;
-    notifyListeners();
-    await _prefs.setString(_selectedKey, tag);
+    await _store.select(tag);
     await _controller.apply(VpnChange.selection);
   }
 
-  /// 内容有误时抛 FormatException.
-  Future<void> importText(String text) =>
-      _updateNodes([..._nodes, ...parseNodes(text)]);
+  Future<void> importText(String text) => _store.importText(text);
+  Future<void> saveNode(Node node) => _store.save(node);
+  Future<void> removeNode(String id) => _store.remove(id);
+  Future<int> addSubscription(Uri url) => _store.addSubscription(url);
+  Future<int> refreshSubscription(Subscription source) =>
+      _store.refresh(source);
+  Future<void> removeSubscription(String id) => _store.removeSubscription(id);
 
-  /// 按 id 覆盖已有节点, 没有则追加.
-  Future<void> saveNode(Node node) {
-    final index = _nodes.indexWhere((other) => other.id == node.id);
-    return _updateNodes(
-      index < 0 ? [..._nodes, node] : ([..._nodes]..[index] = node),
-    );
+  Future<void> testDelays() async {
+    await _store.ensureApplicable();
+    await _tests.testDelays(nodes, status == VpnStatus.started);
   }
 
-  Future<void> removeNode(String id) => _updateNodes([
-    for (final node in _nodes)
-      if (node.id != id) node,
-  ]);
-
-  /// 返回跳过的链接数. 地址已添加过时等于刷新一次.
-  /// 下载失败抛 SubscriptionException, 内容有误抛 FormatException, 都不会改动现有节点.
-  Future<int> addSubscription(Uri url) async {
-    final existing = _subscriptions.where((s) => s.url == url).firstOrNull;
-    if (existing != null) return refreshSubscription(existing);
-
-    final (:nodes, :skipped) = parseSubscription(await fetchSubscription(url));
-    final subscription = Subscription.create(url);
-    await _saveSubscriptions([..._subscriptions, subscription]);
-    await _replaceNodes(subscription.id, nodes);
-    return skipped;
-  }
-
-  /// 返回跳过的链接数, 只替换这个订阅下的节点.
-  Future<int> refreshSubscription(Subscription subscription) async {
-    _refreshing.add(subscription.id);
-    notifyListeners();
-    try {
-      final (:nodes, :skipped) = parseSubscription(
-        await fetchSubscription(subscription.url),
-      );
-      await _replaceNodes(subscription.id, nodes);
-      return skipped;
-    } finally {
-      _refreshing.remove(subscription.id);
-      notifyListeners();
-    }
-  }
-
-  Future<void> removeSubscription(String id) async {
-    await _saveSubscriptions([
-      for (final subscription in _subscriptions)
-        if (subscription.id != id) subscription,
-    ]);
-    await _updateNodes([
-      for (final node in _nodes)
-        if (node.subscriptionId != id) node,
-    ]);
-  }
-
-  Future<void> testDelays() =>
-      _tests.testDelays(_nodes, status == VpnStatus.started);
-
-  Future<void> testExits() =>
-      _tests.testExits(_nodes, status == VpnStatus.started);
-
-  Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
-    _subscriptions = subscriptions;
-    return _prefs.setString(_subscriptionsKey, jsonEncode(subscriptions));
-  }
-
-  Future<void> _replaceNodes(String subscriptionId, List<Node> fresh) async {
-    final old = <Node>[];
-    final others = <Node>[];
-    for (final node in _nodes) {
-      (node.subscriptionId == subscriptionId ? old : others).add(node);
-    }
-    final adopted = adoptNodes(
-      subscriptionId: subscriptionId,
-      old: old,
-      fresh: fresh,
-    );
-    // 内容没变就不重载内核, 免得每次刷新都断一下.
-    if (jsonEncode(adopted) == jsonEncode(old)) return;
-    await _updateNodes([...others, ...adopted]);
-  }
-
-  Future<void> _updateNodes(List<Node> nodes) async {
-    _nodes = nodes;
-    _tests.invalidate(nodesChanged: true);
-    if (_selected != autoTag && !nodes.any((node) => node.id == _selected)) {
-      _selected = autoTag;
-      await _prefs.setString(_selectedKey, autoTag);
-    }
-    notifyListeners();
-    await _prefs.setString(_nodesKey, jsonEncode(nodes));
-    await _controller.apply(VpnChange.reload);
+  Future<void> testExits() async {
+    await _store.ensureApplicable();
+    await _tests.testExits(nodes, status == VpnStatus.started);
   }
 
   void _onEvent(VpnEvent event) {

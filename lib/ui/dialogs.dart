@@ -76,7 +76,7 @@ class _ImportDialog extends StatefulWidget {
 class _ImportDialogState extends State<_ImportDialog> {
   final _controller = TextEditingController();
   String? _error;
-  bool _downloading = false;
+  String? _busy;
 
   @override
   void dispose() {
@@ -87,13 +87,22 @@ class _ImportDialogState extends State<_ImportDialog> {
   Future<void> _import() async {
     final url = parseSubscriptionUrl(_controller.text);
     if (url != null) return _addSubscription(url);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _busy = '正在检查';
+      _error = null;
+    });
     try {
-      final done = widget.state.importText(_controller.text);
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.pop(context, ImportResult.imported);
-      await showVpnError(messenger, done);
+      await showVpnError(messenger, widget.state.importText(_controller.text));
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context, ImportResult.imported);
+      }
     } on FormatException catch (error) {
-      setState(() => _error = error.message);
+      if (!mounted) return;
+      setState(() {
+        _busy = null;
+        _error = error.message;
+      });
     }
   }
 
@@ -101,7 +110,7 @@ class _ImportDialogState extends State<_ImportDialog> {
   Future<void> _addSubscription(Uri url) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
-      _downloading = true;
+      _busy = '正在下载';
       _error = null;
     });
     final adding = widget.state.addSubscription(url);
@@ -114,11 +123,13 @@ class _ImportDialogState extends State<_ImportDialog> {
       error = e.message;
     } on PlatformException {
       // 节点已经存好, 只是重新连接失败, 交给下面统一提示.
+    } on ConfigNotApplied {
+      // 旧节点还需修复，订阅已保存。
     }
-    if (mounted) {
+    if (mounted && ModalRoute.isCurrentOf(context) == true) {
       if (error != null) {
         setState(() {
-          _downloading = false;
+          _busy = null;
           _error = error;
         });
         return;
@@ -137,7 +148,7 @@ class _ImportDialogState extends State<_ImportDialog> {
       minLines: 2,
       maxLines: 6,
       autocorrect: false,
-      enabled: !_downloading,
+      enabled: _busy == null,
       decoration: _inputDecoration(
         context,
         hint: '粘贴订阅地址、分享链接或 JSON',
@@ -145,10 +156,10 @@ class _ImportDialogState extends State<_ImportDialog> {
       ),
     ),
     error: _error,
-    action: _downloading ? '正在下载' : '导入',
-    onAction: _downloading ? null : _import,
+    action: _busy ?? '导入',
+    onAction: _busy != null ? null : _import,
     secondary: TextButton(
-      onPressed: _downloading
+      onPressed: _busy != null
           ? null
           : () => Navigator.pop(context, ImportResult.manual),
       style: TextButton.styleFrom(

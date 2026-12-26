@@ -32,6 +32,16 @@ class VpnChannel {
 
   Future<void> clearConfig() => _method.invokeMethod('clearConfig');
 
+  /// 调用 libbox 构造并检查正式配置，不绑定端口或启动 VPN。
+  Future<void> checkConfig(String configJson) async {
+    try {
+      await _method.invokeMethod<void>('checkConfig', configJson);
+    } on PlatformException catch (error) {
+      if (error.code != 'INVALID_CONFIG') rethrow;
+      throw FormatException(error.message ?? '内核无法加载配置');
+    }
+  }
+
   static Map<String, String> _launchArguments(
     String configJson,
     Map<String, String> nodeNames,

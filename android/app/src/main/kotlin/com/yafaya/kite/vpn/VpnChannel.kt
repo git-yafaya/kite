@@ -69,6 +69,25 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 KiteVpnService.stop(activity)
                 result.success(null)
             }
+            "checkConfig" -> {
+                val config = call.arguments as String
+                val context = activity.applicationContext
+                kernelThread.execute {
+                    // checkConfig 在构造路由时就读取本机名单，不启动服务，也不会抢占 VPN。
+                    try {
+                        setupLibbox(context)
+                    } catch (e: Exception) {
+                        result.error("SETUP_FAILED", e.message, null)
+                        return@execute
+                    }
+                    try {
+                        Libbox.checkConfig(config)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("INVALID_CONFIG", e.message, null)
+                    }
+                }
+            }
             "startTest" -> {
                 val config = call.arguments as String
                 kernelThread.execute {

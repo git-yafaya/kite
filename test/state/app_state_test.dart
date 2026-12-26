@@ -43,6 +43,7 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
       call,
     ) async {
+      if (call.method == 'checkConfig') return null;
       calls.add(call);
       return null;
     });
@@ -143,6 +144,114 @@ void main() {
     expect(state.nodes.single.name, 'manual');
     expect(state.selected, autoTag);
     expect(state.subscriptions, isEmpty);
+  });
+
+  test('正式配置校验失败指出节点，并保留原节点和启动文件', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@x.com#old');
+    final old = state.nodes.single;
+    calls.clear();
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'checkConfig') {
+        final config = jsonDecode(call.arguments as String);
+        expect(config['inbounds'].first['type'], 'tun');
+        expect(config['route']['rule_set'].first['type'], 'local');
+        final outs = config['outbounds'] as List;
+        final i = outs.indexWhere((n) => n['server'] == 'bad.example');
+        if (i >= 0) {
+          throw PlatformException(
+            code: 'INVALID_CONFIG',
+            message: 'initialize outbound[$i]: TLS required',
+          );
+        }
+      } else {
+        calls.add(call);
+      }
+      return null;
+    });
+    await expectLater(
+      state.importText(
+        '[{"type":"hysteria2","tag":"东京","server":"ok.example","server_port":443,"tls":{"enabled":true}},'
+        '{"type":"hysteria2","tag":"香港","server":"bad.example","server_port":443}]',
+      ),
+      throwsA(
+        isA<FormatException>().having((e) => e.message, '节点', '节点「香港」：请启用 TLS'),
+      ),
+    );
+    expect(state.nodes.single.id, old.id);
+    expect(calls, isEmpty);
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.nodes.single.id, old.id);
+  });
+
+  test('两个旧坏节点能逐个删除，修好前不写磁贴、不重载', () async {
+    SharedPreferences.setMockInitialValues({
+      'nodes': jsonEncode([
+        for (final id in ['a', 'b'])
+          {
+            'id': id,
+            'name': id,
+            'outbound': {
+              'type': 'hysteria2',
+              'server': '$id.example',
+              'server_port': '443',
+            },
+          },
+        {
+          'id': 'c',
+          'name': 'c',
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'c.example',
+            'server_port': 443,
+            'tls': {'enabled': true},
+          },
+        },
+      ]),
+      'selected': 'a',
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await expectLater(state.removeNode('a'), throwsA(isA<ConfigNotApplied>()));
+    expect(state.nodes.map((n) => n.id), ['b', 'c']);
+    expect(state.selected, autoTag);
+    await expectLater(
+      state.setBlockAds(true),
+      throwsA(isA<ConfigNotApplied>()),
+    );
+    expect(calls, isEmpty);
+    await state.removeNode('b');
+    expect(calls.single.method, 'saveConfig');
+    expect(launchJson(calls.single), contains('ads-all'));
+    expect(state.nodes.single.id, 'c');
+  });
+
+  test('两次新增同时等待内核校验，第二次基于第一批结果追加', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    final gate = Completer<void>();
+    final reached = Completer<void>();
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'checkConfig' && !reached.isCompleted) {
+        reached.complete();
+        await gate.future;
+      }
+      if (call.method == 'saveConfig') calls.add(call);
+      return null;
+    });
+    final first = state.importText('hy2://a@x.com#A');
+    await reached.future;
+    final second = state.importText('hy2://b@y.com#B');
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(state.nodes.map((n) => n.name), ['A', 'B']);
+    expect(launchJson(calls.last), allOf(contains('x.com'), contains('y.com')));
   });
 
   test('分应用: 重新加载后保留, 连接中只在真的有变化时重载', () async {
@@ -288,6 +397,7 @@ void main() {
     messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
       call,
     ) async {
+      if (call.method == 'checkConfig') return null;
       calls.add(call);
       if (call.method == 'start' && !first.isCompleted) {
         first.complete();
