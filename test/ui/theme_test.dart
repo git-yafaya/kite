@@ -53,4 +53,25 @@ void main() {
       );
     }
   });
+
+  test('启动与运行窗口都显式使用透明导航栏，三键深浅由当前界面控制', () {
+    for (final (dir, theme, icons) in [
+      ('values', lightTheme, Brightness.dark),
+      ('values-night', darkTheme, Brightness.light),
+    ]) {
+      final xml = File('android/app/src/main/res/$dir/styles.xml')
+          .readAsStringSync();
+      const item =
+          '<item name="android:navigationBarColor">@android:color/transparent</item>';
+      expect(item.allMatches(xml), hasLength(2));
+      expect(
+        systemBars(theme.brightness).systemNavigationBarIconBrightness,
+        icons,
+      );
+      expect(
+        theme.appBarTheme.systemOverlayStyle?.systemNavigationBarIconBrightness,
+        icons,
+      );
+    }
+  });
 }

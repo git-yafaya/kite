@@ -4,9 +4,11 @@
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowSplashScreenBackground">@color/page</item>
         <item name="android:windowBackground">@color/page</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <!-- 启动后 Flutter 界面背后的窗口 -->
+    <!-- 明确指定透明色，让 Flutter 控制按键深浅，避免系统从启动底色固定按键颜色。 -->
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@color/page</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>
