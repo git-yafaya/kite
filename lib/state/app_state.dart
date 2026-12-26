@@ -18,6 +18,7 @@ import '../core/subscription_client.dart';
 import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
 import 'flow_log.dart';
+import 'node_tests.dart';
 
 export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
 export '../core/exit_ip.dart' show ExitIp;
@@ -133,17 +134,10 @@ class AppState extends ChangeNotifier {
   /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
   int _statusRevision = 0;
 
-  /// 状态或节点每次变化加一, 正在进行的测试随之作废.
-  int _testRevision = 0;
-  int _testKernelUsers = 0;
-  late Future<void> _testKernel;
+  late final _tests = NodeTests(_api, _vpn, notifyListeners);
   List<Traffic> _trafficHistory = const [];
   Traffic _trafficTotal = _noTraffic;
   String? _autoPick;
-  bool _testing = false;
-  final _delays = <String, int?>{};
-  bool _testingExits = false;
-  final _exits = <String, ExitIp?>{};
 
   List<Node> get nodes => _nodes;
   List<Subscription> get subscriptions => _subscriptions;
@@ -182,14 +176,14 @@ class AppState extends ChangeNotifier {
 
   /// 这次连接以来的总流量, 断开后归零.
   Traffic get trafficTotal => _trafficTotal;
-  bool get testing => _testing;
+  bool get testing => _tests.testing;
 
   /// 没测过的节点不在表里, 值为 null 表示测试失败.
-  Map<String, int?> get delays => _delays;
-  bool get testingExits => _testingExits;
+  Map<String, int?> get delays => _tests.delays;
+  bool get testingExits => _tests.testingExits;
 
   /// 各节点的出口 IP. 没测过的节点不在表里, 值为 null 表示测试失败.
-  Map<String, ExitIp?> get exits => _exits;
+  Map<String, ExitIp?> get exits => _tests.exits;
 
   /// 选中 "自动" 时内核实际使用的节点.
   Node? get autoPick =>
@@ -404,83 +398,11 @@ class AppState extends ChangeNotifier {
     ]);
   }
 
-  /// 内核启动失败时抛 PlatformException.
-  Future<void> testDelays() async {
-    _testing = true;
-    _delays.clear();
-    notifyListeners();
-    final revision = _testRevision;
-    try {
-      await _withKernel(() async {
-        await Future.wait([
-          for (final node in _nodes)
-            _api.delay(node.id).then((delay) {
-              if (revision != _testRevision) return;
-              _delays[node.id] = delay;
-              notifyListeners();
-            }),
-        ]);
-      });
-    } catch (_) {
-      // 测到一半换了内核或节点, 失败是意料之中的.
-      if (revision == _testRevision) rethrow;
-    } finally {
-      _testing = false;
-      notifyListeners();
-    }
-  }
+  Future<void> testDelays() =>
+      _tests.testDelays(_nodes, _status == VpnStatus.started);
 
-  /// 内核启动失败时抛 PlatformException.
-  Future<void> testExits() async {
-    _testingExits = true;
-    _exits.clear();
-    notifyListeners();
-    final revision = _testRevision;
-    try {
-      await _withKernel(
-        () => Future.wait([
-          for (final node in _nodes)
-            fetchExitIp(
-              proxyPort: exitProxyPort,
-              user: node.id,
-              password: _api.secret,
-            ).then((exit) {
-              // 测到一半换了内核或节点, 失败不是节点的问题.
-              if (revision != _testRevision) return;
-              _exits[node.id] = exit;
-              notifyListeners();
-            }),
-        ]),
-      );
-    } catch (_) {
-      if (revision == _testRevision) rethrow;
-    } finally {
-      _testingExits = false;
-      notifyListeners();
-    }
-  }
-
-  /// 已连接时直接用 VPN 的内核, 否则临时启动一个, 同时进行的测试共用, 都测完就关.
-  Future<void> _withKernel(Future<void> Function() test) async {
-    if (_status == VpnStatus.started) return test();
-    if (_testKernelUsers++ == 0) {
-      _testKernel = _vpn.startTest(
-        jsonEncode(
-          buildTestConfig(
-            nodes: _nodes,
-            clashAddress: _clashAddress,
-            clashSecret: _api.secret,
-          ),
-        ),
-      );
-    }
-    try {
-      await _testKernel;
-      await test();
-    } finally {
-      if (--_testKernelUsers == 0) await _vpn.stopTest();
-    }
-  }
+  Future<void> testExits() =>
+      _tests.testExits(_nodes, _status == VpnStatus.started);
 
   Future<void> _saveSubscriptions(List<Subscription> subscriptions) {
     _subscriptions = subscriptions;
@@ -505,9 +427,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _updateNodes(List<Node> nodes) async {
     _nodes = nodes;
-    _testRevision++;
-    _delays.clear();
-    _exits.clear();
+    _tests.invalidate(nodesChanged: true);
     if (_selected != autoTag && !nodes.any((node) => node.id == _selected)) {
       _selected = autoTag;
       await _prefs.setString(_selectedKey, autoTag);
@@ -534,7 +454,7 @@ class AppState extends ChangeNotifier {
     _status = status;
     if (!_statusKnown.isCompleted) _statusKnown.complete();
     final revision = ++_statusRevision;
-    _testRevision++;
+    _tests.invalidate();
     if (status != VpnStatus.started) {
       unawaited(_trafficSubscription?.cancel());
       _trafficSubscription = null;

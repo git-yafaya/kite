@@ -420,6 +420,42 @@ void main() {
     state.dispose();
   });
 
+  test('测速中修改同一节点，出口测试等待旧内核关闭并使用新服务器', () async {
+    final gate = Completer<void>();
+    await serveDelays(gate.future);
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await pumpEventQueue();
+    await state.importText('hy2://a@old.example#JP');
+    final node = state.nodes.single;
+    calls.clear();
+    final delays = state.testDelays();
+    await pumpEventQueue();
+    await state.saveNode(
+      Node(
+        id: node.id,
+        name: node.name,
+        outbound: {...node.outbound, 'server': 'new.example'},
+      ),
+    );
+    final exits = state.testExits();
+    await pumpEventQueue();
+    final waiting = state.exits.isEmpty && state.testingExits;
+    gate.complete();
+    await Future.wait([delays, exits]);
+    final sessions = calls.where((c) => c.method.endsWith('Test'));
+    expect(sessions.map((c) => c.method), [
+      'startTest',
+      'stopTest',
+      'startTest',
+      'stopTest',
+    ]);
+    expect(waiting, isTrue);
+    expect(sessions.elementAt(2).arguments, contains('new.example'));
+    expect(state.delays, isEmpty);
+    expect(state.exits, {node.id: null});
+  });
+
   test('测到一半点了连接, 这次的结果作废; 已连接时直接用现有内核', () async {
     final gate = Completer<void>();
     await serveDelays(gate.future);
