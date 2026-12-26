@@ -22,12 +22,12 @@ import 'node_store.dart';
 import 'node_tests.dart';
 import 'vpn_controller.dart';
 
-export '../core/clash_api.dart' show LogEntry, LogLevel, Traffic;
+export '../core/clash_api.dart' show LogEntry, LogLevel;
 export '../core/exit_ip.dart' show ExitIp;
 export '../core/installed_apps.dart' show InstalledApp;
 export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/system_channel.dart' show TileResult;
-export '../core/vpn_channel.dart' show VpnStatus;
+export '../core/vpn_channel.dart' show Traffic, VpnStatus;
 export 'flow_log.dart' show DirectReason, SiteFlow;
 export 'node_store.dart' show ConfigNotApplied;
 
@@ -98,7 +98,6 @@ class AppState extends ChangeNotifier {
   final VpnChannel _vpn;
   final ClashApi _api;
   late final StreamSubscription<VpnEvent> _statusSubscription;
-  StreamSubscription<Traffic>? _trafficSubscription;
 
   late final _store = NodeStore(_prefs, _checkNodes, notifyListeners, () {
     _tests.invalidate(nodesChanged: true);
@@ -118,12 +117,11 @@ class AppState extends ChangeNotifier {
   final ValueNotifier<Appearance> _appearance;
   late final _controller = VpnController(_vpn, _api, _launchConfig);
 
-  /// 每次状态变化加一, 用来识别等待期间已经过期的回调.
-  int _statusRevision = 0;
-
   late final _tests = NodeTests(_api, _vpn, notifyListeners);
-  List<Traffic> _trafficHistory = const [];
-  Traffic _trafficTotal = _noTraffic;
+  final _traffic = ValueNotifier<({List<Traffic> history, Traffic total})>((
+    history: const [],
+    total: _noTraffic,
+  ));
   String? _autoPick;
 
   List<Node> get nodes => _store.nodes;
@@ -158,11 +156,10 @@ class AppState extends ChangeNotifier {
   /// App 和内核的版本号.
   late final Future<({String app, String core})> versions = _vpn.versions();
 
-  /// 最近的网速, 最新的在最后; 未连接时为空.
-  List<Traffic> get trafficHistory => _trafficHistory;
+  /// 网速只通知流量卡片，节点列表和设置页不用跟着重建。
+  ValueListenable<({List<Traffic> history, Traffic total})> get traffic =>
+      _traffic;
 
-  /// 这次连接以来的总流量, 断开后归零.
-  Traffic get trafficTotal => _trafficTotal;
   bool get testing => _tests.testing;
 
   /// 没测过的节点不在表里, 值为 null 表示测试失败.
@@ -362,50 +359,36 @@ class AppState extends ChangeNotifier {
   void _onEvent(VpnEvent event) {
     switch (event) {
       case VpnStatus status:
-        unawaited(_onStatus(status));
+        _controller.onStatus(status);
+        _tests.invalidate();
+        if (status != VpnStatus.started) {
+          _autoPick = null;
+          _traffic.value = (
+            history: const [],
+            total: status == VpnStatus.stopped
+                ? _noTraffic
+                : _traffic.value.total,
+          );
+        }
+        notifyListeners();
       case AutoSelection(:final id):
         _autoPick = id;
         notifyListeners();
+      case TrafficSample(:final speed, :final total):
+        if (status != VpnStatus.started) return;
+        final history = _traffic.value.history;
+        final overflow = history.length + 1 - trafficHistoryLength;
+        _traffic.value = (
+          history: [...history.skip(max(0, overflow)), speed],
+          total: total,
+        );
     }
   }
-
-  Future<void> _onStatus(VpnStatus status) async {
-    _controller.onStatus(status);
-    final revision = ++_statusRevision;
-    _tests.invalidate();
-    if (status != VpnStatus.started) {
-      unawaited(_trafficSubscription?.cancel());
-      _trafficSubscription = null;
-      _trafficHistory = const [];
-      _autoPick = null;
-    }
-    // 重载只经过 starting, 总流量接着算.
-    if (status == VpnStatus.stopped) _trafficTotal = _noTraffic;
-    notifyListeners();
-    if (status != VpnStatus.started) return;
-
-    // 控制中心开关可能早就连上了, 打开 App 前的流量要问内核.
-    final total = await _api.trafficTotal();
-    if (revision != _statusRevision) return;
-    _addTraffic(total);
-    _trafficSubscription = _api.traffic().listen((traffic) {
-      final overflow = _trafficHistory.length + 1 - trafficHistoryLength;
-      _trafficHistory = [..._trafficHistory.skip(max(0, overflow)), traffic];
-      _addTraffic(traffic);
-      notifyListeners();
-    });
-    notifyListeners();
-  }
-
-  void _addTraffic(Traffic traffic) => _trafficTotal = (
-    up: _trafficTotal.up + traffic.up,
-    down: _trafficTotal.down + traffic.down,
-  );
 
   @override
   void dispose() {
     _statusSubscription.cancel();
-    _trafficSubscription?.cancel();
+    _traffic.dispose();
     _api.close();
     _appearance.dispose();
     super.dispose();

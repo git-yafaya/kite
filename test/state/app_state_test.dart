@@ -10,6 +10,18 @@ import 'package:kite/config/site_rule.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// 每份测试使用独立的本机端口，多份工作区可同时运行。
+class _LocalApi extends HttpOverrides {
+  _LocalApi(this.port);
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (_, _, _) =>
+            Socket.startConnect('127.0.0.1', port);
+}
+
 void main() {
   final messenger =
       TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
@@ -24,17 +36,21 @@ void main() {
   // 测试绑定默认拦截网络请求, 这里要连本机的假 clash_api.
   HttpOverrides.global = null;
 
-  /// started 之后会访问 clash_api, 给一个只会空回应的假服务.
-  Future<void> serveClashApi() async {
-    final server = await HttpServer.bind('127.0.0.1', 9797);
-    server.listen((request) async {
-      if (request.uri.path == '/connections') {
-        request.response.write('{"uploadTotal":5,"downloadTotal":7}');
-      }
-      await request.response.close();
-    });
+  Future<HttpServer> localApi() async {
+    final server = await HttpServer.bind('127.0.0.1', 0);
+    HttpOverrides.global = _LocalApi(server.port);
+    addTearDown(() => HttpOverrides.global = null);
     addTearDown(() => server.close(force: true));
+    return server;
   }
+
+  void sample(int up, int down, int totalUp, int totalDown) =>
+      statusSink.success({
+        'up': up,
+        'down': down,
+        'totalUp': totalUp,
+        'totalDown': totalDown,
+      });
 
   setUp(() {
     calls.clear();
@@ -255,7 +271,6 @@ void main() {
   });
 
   test('分应用: 重新加载后保留, 连接中只在真的有变化时重载', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -280,7 +295,6 @@ void main() {
   });
 
   test('规则: 同一网址只留一条, 重新加载后保留, 连接中改动才重载', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -324,7 +338,6 @@ void main() {
   });
 
   test('广告拦截: 重新加载后保留, 磁贴配置跟着更新, 连接中切换才重载', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -344,7 +357,6 @@ void main() {
   });
 
   test('启动时连改规则和应用名单，只用最终配置重载一次，启动本身已保存', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -360,7 +372,6 @@ void main() {
     expect(starts(), isEmpty);
     statusSink.success('started');
     await Future.wait(changes);
-    await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(calls.map((c) => c.method), ['start']);
     final config = launchConfig(starts().single);
     expect(config['inbounds'].first['include_package'], contains('app.demo'));
@@ -369,7 +380,6 @@ void main() {
   });
 
   test('启动期间删光节点，启动结束后会停止并清除磁贴配置', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -380,12 +390,10 @@ void main() {
     await pumpEventQueue();
     statusSink.success('started');
     await removing;
-    await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(calls.map((c) => c.method), ['clearConfig', 'stop']);
   });
 
   test('重载尚未发出 starting 时继续改设置，不并发启动也不丢最后一次修改', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -418,7 +426,6 @@ void main() {
     expect(calls.map((c) => c.method), ['start', 'start']);
     expect(launchJson(starts().first), contains('ads-all'));
     expect(launchJson(starts().last), isNot(contains('ads-all')));
-    await Future<void>.delayed(const Duration(milliseconds: 60));
   });
 
   test('重载途中从通知断开，待生效的改动只保存，不会重新连接', () async {
@@ -441,15 +448,11 @@ void main() {
   });
 
   test('启动中只改模式和选择，结束后通过 clash_api 切换，不重载', () async {
-    final server = await HttpServer.bind('127.0.0.1', 9797);
-    addTearDown(() => server.close(force: true));
+    final server = await localApi();
     final applied = <String, Object?>{};
     server.listen((r) async {
       final body = await utf8.decodeStream(r);
       if (body.isNotEmpty) applied[r.uri.path] = jsonDecode(body);
-      if (r.uri.path == '/connections') {
-        r.response.write('{"uploadTotal":0,"downloadTotal":0}');
-      }
       await r.response.close();
     });
     final state = await AppState.load();
@@ -490,7 +493,6 @@ void main() {
   });
 
   test('打开时已经连着, 不重新连接', () async {
-    await serveClashApi();
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com');
@@ -501,55 +503,51 @@ void main() {
     expect(starts(), isEmpty);
   });
 
-  test('自动换节点按 ID 同步，同名也能区分，不会重新订阅流量', () async {
-    final server = await HttpServer.bind('127.0.0.1', 9797);
-    addTearDown(() => server.close(force: true));
-    final subscribed = Completer<void>();
-    var subscriptions = 0;
-    server.listen((request) async {
-      if (request.uri.path == '/connections') {
-        request.response.write('{"uploadTotal":5,"downloadTotal":7}');
-      } else if (request.uri.path == '/traffic') {
-        if (++subscriptions == 1) subscribed.complete();
-      }
-      await request.response.close();
-    });
+  test('自动换节点按 ID 同步，同名也能区分，不清除已接收的流量', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);
     await state.importText('hy2://a@x.com#JP\nhy2://b@y.com#JP');
     final [a, b] = state.nodes;
     statusSink.success('started');
     statusSink.success({'auto': a.id});
-    await subscribed.future;
+    sample(1, 2, 5, 7);
+    await pumpEventQueue();
     expect(state.autoPick?.id, a.id);
     statusSink.success({'auto': b.id});
     await pumpEventQueue();
     expect(state.autoPick?.id, b.id);
-    expect(subscriptions, 1);
-    expect(state.trafficTotal, (up: 5, down: 7));
+    expect(state.traffic.value.history.single, (up: 1, down: 2));
+    expect(state.traffic.value.total, (up: 5, down: 7));
     statusSink.success('stopped');
     await pumpEventQueue();
     expect(state.autoPick, isNull);
   });
 
-  test('总流量: 打开前的也算, 重载后接着累加, 断开后归零', () async {
-    await serveClashApi();
+  test('服务给的是跨重载绝对总量，重开界面和重复快照不重复累加', () async {
     final state = await AppState.load();
-    addTearDown(state.dispose);
-    Future<void> settle() =>
-        Future<void>.delayed(const Duration(milliseconds: 100));
-
     statusSink.success('started');
-    await settle();
-    expect(state.trafficTotal, (up: 5, down: 7));
+    sample(0, 0, 1000, 3000);
     statusSink.success('starting');
     statusSink.success('started');
-    await settle();
-    expect(state.trafficTotal, (up: 10, down: 14));
+    sample(30, 10, 1030, 3010);
+    await pumpEventQueue();
+    expect(state.traffic.value.total, (up: 1030, down: 3010));
+    state.dispose();
+    await pumpEventQueue();
+
+    final reopened = await AppState.load();
+    addTearDown(reopened.dispose);
+    statusSink.success('started');
+    sample(0, 0, 1030, 3010);
+    sample(0, 0, 1030, 3010);
+    await pumpEventQueue();
+    expect(reopened.traffic.value.total, (up: 1030, down: 3010));
     statusSink.success('stopping');
     statusSink.success('stopped');
-    await settle();
-    expect(state.trafficTotal, (up: 0, down: 0));
+    sample(0, 0, 1030, 3010);
+    await pumpEventQueue();
+    expect(reopened.traffic.value.total, (up: 0, down: 0));
+    expect(reopened.traffic.value.history, isEmpty);
   });
 
   test('开机连接和从最近任务隐藏: 交给系统, 隐藏在下次打开时重新应用', () async {
@@ -611,17 +609,14 @@ void main() {
 
   /// 假 clash_api, 每次测延迟都等 [gate] 完成才回应.
   Future<void> serveDelays(Future<void> gate) async {
-    final server = await HttpServer.bind('127.0.0.1', 9797);
+    final server = await localApi();
     server.listen((request) async {
       if (request.uri.path.endsWith('/delay')) {
         await gate;
         request.response.write('{"delay":42}');
-      } else if (request.uri.path == '/connections') {
-        request.response.write('{"uploadTotal":0,"downloadTotal":0}');
       }
       await request.response.close();
     });
-    addTearDown(() => server.close(force: true));
   }
 
   test('未连接时同时测延迟和出口, 共用一个测试内核, 都测完才关, 连接后结果保留', () async {
@@ -634,7 +629,7 @@ void main() {
     calls.clear();
 
     final delays = state.testDelays();
-    // 9798 端口没有服务, 出口很快以失败结束.
+    // 本机测试服务不提供 CONNECT，出口会以失败结束。
     await state.testExits();
     expect(state.exits, {id: null});
     expect([for (final call in calls) call.method], ['startTest']);
@@ -719,47 +714,27 @@ void main() {
     state.dispose();
   });
 
-  for (final stopEarly in [false, true]) {
-    test('启动后${stopEarly ? '马上停止, 不' : ''}订阅流量', () async {
-      final server = await HttpServer.bind('127.0.0.1', 9797);
-      final gate = Completer<void>();
-      final reached = Completer<void>();
-      final paths = <String>[];
-      server.listen((request) async {
-        paths.add(request.uri.path);
-        if (request.uri.path == '/connections') {
-          reached.complete();
-          await gate.future;
-          request.response.write('{"uploadTotal":5,"downloadTotal":7}');
-        }
-        if (request.uri.path == '/traffic') {
-          for (var i = 0; i <= trafficHistoryLength; i++) {
-            request.response.writeln('{"up":$i,"down":0}');
-          }
-        }
-        await request.response.close();
-      });
-
-      final state = await AppState.load();
-      await pumpEventQueue();
-      statusSink.success('started');
-      await reached.future;
-      if (stopEarly) statusSink.success('stopping');
-      await pumpEventQueue();
-      gate.complete();
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-
-      expect(paths.contains('/traffic'), !stopEarly);
-      // 多推一条, 最早的那条应被挤掉.
-      expect(
-        [for (final item in state.trafficHistory) item.up],
-        stopEarly
-            ? isEmpty
-            : [for (var i = 1; i <= trafficHistoryLength; i++) i],
-      );
-      expect(state.trafficTotal.up, stopEarly ? 0 : 5 + 60 * 61 ~/ 2);
-      state.dispose();
-      await server.close(force: true);
-    }, timeout: const Timeout(Duration(seconds: 5)));
-  }
+  test('网速仅通知流量卡片，曲线滑动保留最近 60 个点，断开时清空', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    statusSink.success('started');
+    await pumpEventQueue();
+    var pageChanges = 0;
+    var trafficChanges = 0;
+    state.addListener(() => pageChanges++);
+    state.traffic.addListener(() => trafficChanges++);
+    for (var i = 0; i <= trafficHistoryLength; i++) {
+      sample(i, 0, i * (i + 1) ~/ 2, 0);
+    }
+    await pumpEventQueue();
+    expect(trafficChanges, trafficHistoryLength + 1);
+    expect(pageChanges, 0);
+    expect(state.traffic.value.history.map((item) => item.up), [
+      for (var i = 1; i <= trafficHistoryLength; i++) i,
+    ]);
+    expect(state.traffic.value.total.up, 60 * 61 ~/ 2);
+    statusSink.success('stopped');
+    await pumpEventQueue();
+    expect(state.traffic.value.history, isEmpty);
+  });
 }

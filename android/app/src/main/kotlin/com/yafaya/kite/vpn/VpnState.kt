@@ -25,6 +25,8 @@ object VpnState {
     var autoId: String? = null
         private set
     private val autoListeners = mutableListOf<(String?) -> Unit>()
+    private val trafficListeners = mutableListOf<(TrafficSample) -> Unit>()
+    private var traffic: TrafficSample? = null
     private val listeners = mutableListOf<(VpnStatus) -> Unit>()
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
@@ -41,6 +43,7 @@ object VpnState {
         if (status != VpnStatus.started) {
             node = null
             autoId = null
+            traffic = null
         }
         listeners.toList().forEach { it(status) }
     }
@@ -67,6 +70,23 @@ object VpnState {
 
     fun removeAutoListener(listener: (String?) -> Unit) {
         autoListeners -= listener
+    }
+
+    internal fun postTraffic(sample: TrafficSample) {
+        main.post {
+            if (status != VpnStatus.started) return@post
+            traffic = sample
+            trafficListeners.toList().forEach { it(sample) }
+        }
+    }
+
+    internal fun addTrafficListener(listener: (TrafficSample) -> Unit) {
+        trafficListeners += listener
+        traffic?.let(listener)
+    }
+
+    internal fun removeTrafficListener(listener: (TrafficSample) -> Unit) {
+        trafficListeners -= listener
     }
 
     fun addListener(listener: (VpnStatus) -> Unit) {

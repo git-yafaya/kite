@@ -37,9 +37,6 @@ void main() {
           logs = request.response..bufferOutput = false;
           return;
         }
-        if (request.uri.path == '/connections') {
-          request.response.write('{"uploadTotal":0,"downloadTotal":0}');
-        }
         await request.response.close();
       });
       return server;

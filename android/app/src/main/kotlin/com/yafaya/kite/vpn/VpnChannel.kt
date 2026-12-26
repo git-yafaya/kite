@@ -28,6 +28,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private var binding: ActivityPluginBinding? = null
     private var statusListener: ((VpnStatus) -> Unit)? = null
     private var autoListener: ((String?) -> Unit)? = null
+    private var trafficListener: ((TrafficSample) -> Unit)? = null
 
     // 等待用户授权时暂存的启动请求
     private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
@@ -159,6 +160,14 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         val auto: (String?) -> Unit = { events.success(mapOf("auto" to it)) }
         autoListener = auto
         VpnState.addAutoListener(auto)
+        val traffic: (TrafficSample) -> Unit = { sample ->
+            events.success(mapOf(
+                "up" to sample.speed.up, "down" to sample.speed.down,
+                "totalUp" to sample.total.up, "totalDown" to sample.total.down,
+            ))
+        }
+        trafficListener = traffic
+        VpnState.addTrafficListener(traffic)
     }
 
     override fun onCancel(arguments: Any?) = stopListening()
@@ -168,6 +177,8 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         statusListener = null
         autoListener?.let(VpnState::removeAutoListener)
         autoListener = null
+        trafficListener?.let(VpnState::removeTrafficListener)
+        trafficListener = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {

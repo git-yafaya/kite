@@ -1,8 +1,6 @@
-// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 实时流量, 活动连接, 日志.
+// sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 活动连接, 日志.
 import 'dart:convert';
 import 'dart:io';
-
-typedef Traffic = ({int up, int down});
 
 /// 按严重程度从低到高.
 enum LogLevel { info, warn, error }
@@ -52,17 +50,6 @@ class ClashApi {
       }
       rethrow;
     }
-  }
-
-  /// 每秒一条, 单位为字节每秒.
-  Stream<Traffic> traffic() =>
-      _jsonLines('/traffic')
-          .map((json) => (up: json['up'] as int, down: json['down'] as int));
-
-  /// 内核启动或重载以来的总流量, 单位为字节.
-  Future<Traffic> trafficTotal() async {
-    final json = await _requestJson('/connections');
-    return (up: json['uploadTotal'] as int, down: json['downloadTotal'] as int);
   }
 
   /// 每秒五份当前活动连接, 已经结束的不在内. 断开 VPN 时正常结束.

@@ -5,6 +5,15 @@ import 'package:flutter/services.dart';
 
 sealed class VpnEvent {}
 
+typedef Traffic = ({int up, int down});
+
+/// 服务统一统计通过代理节点的 TUN 流量，重开界面时也发送当前累计值。
+final class TrafficSample implements VpnEvent {
+  const TrafficSample(this.speed, this.total);
+  final Traffic speed;
+  final Traffic total;
+}
+
 /// 名称与 Kotlin 侧发送的字符串一致.
 enum VpnStatus implements VpnEvent { stopped, starting, started, stopping }
 
@@ -61,9 +70,13 @@ class VpnChannel {
     return (app: versions!['app']!, core: versions['core']!);
   }
 
-  /// 订阅时先收到当前状态，之后单独推送分组变化。
+  /// 订阅时先收到当前状态，之后独立推送分组和流量。
   Stream<VpnEvent> get events => _status.receiveBroadcastStream().map((event) {
     if (event is String) return VpnStatus.values.byName(event);
-    return AutoSelection(event['auto'] as String?);
+    if (event case {'auto': final String? id}) return AutoSelection(id);
+    return TrafficSample(
+      (up: event['up'] as int, down: event['down'] as int),
+      (up: event['totalUp'] as int, down: event['totalDown'] as int),
+    );
   });
 }

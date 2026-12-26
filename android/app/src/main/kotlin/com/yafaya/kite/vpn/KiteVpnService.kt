@@ -41,6 +41,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
 
     private val notification by lazy { VpnNotification(this, Intent(this, KiteVpnService::class.java).setAction(ACTION_STOP)) }
     private var commandServer: CommandServer? = null
+    private var monitor: VpnMonitor? = null
     // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
     @Volatile private var tun: ParcelFileDescriptor? = null
 
@@ -67,6 +68,11 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
             var server = commandServer
             try {
                 TestKernel.stop()
+                val json = JSONObject(config)
+                val clash = json.getJSONObject("experimental").getJSONObject("clash_api")
+                val previous = monitor?.finish(clash) ?: Bytes()
+                monitor?.close()
+                monitor = null
                 if (server == null) {
                     setupLibbox(this)
                     server = Libbox.newCommandServer(this, this)
@@ -74,13 +80,16 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 }
                 server.startOrReloadService(config, OverrideOptions())
                 commandServer = server
-                applySelection(config)
+                applySelection(json)
+                monitor = VpnMonitor(this, notification, nodeNames, previous).also { it.start() }
                 VpnState.post(VpnStatus.started)
-                notification.watch(nodeNames)
             } catch (e: Exception) {
                 Log.e("Kite", "start kernel", e)
+                monitor?.close()
+                monitor = null
                 notification.close()
-                // 内核服务没起来 (重载失败时旧实例也已关闭), 只关掉 CommandServer, 不调 closeService
+                // 配置应用和监测订阅也可能在内核已经启动后报错。
+                commandServer?.closeService()
                 server?.close()
                 commandServer = null
                 closeTun()
@@ -92,8 +101,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     }
 
     /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次. */
-    private fun applySelection(config: String) {
-        val json = JSONObject(config)
+    private fun applySelection(json: JSONObject) {
         val selector = json.getJSONArray("outbounds").getJSONObject(0)
         val mode = json.getJSONObject("experimental").getJSONObject("clash_api").getString("default_mode")
         val client = Libbox.newStandaloneCommandClient()
@@ -104,6 +112,8 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     private fun stopKernel() {
         VpnState.post(VpnStatus.stopping)
         kernelThread.execute {
+            monitor?.close()
+            monitor = null
             notification.close()
             commandServer?.let {
                 it.closeService()

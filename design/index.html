@@ -308,7 +308,7 @@ button.card .card-head { height: 21px; }
         </div>
         <div class="card speed" id="speed" hidden>
           <div class="top">
-            <div class="card-head"><svg class="ic"><use href="#i-speed"/></svg><span class="grow">网速</span></div>
+            <div class="card-head"><svg class="ic"><use href="#i-speed"/></svg><span class="grow">代理流量</span></div>
             <div class="values"><span id="down"></span><span id="up"></span></div>
             <div class="totals"><span id="downTotal"></span><span id="upTotal"></span></div>
           </div>
@@ -795,8 +795,9 @@ let tick = 0, level = 0;
 setInterval(() => {
   if (state.vpn !== 'on') return;
   if (Math.random() < .2) level = Math.random() * 2.4e6;
-  const down = Math.round(level * (.7 + Math.random() * .5) + Math.random() * 3e4);
-  state.traffic = [...state.traffic, { down, up: Math.round(down * .08 + Math.random() * 2e4) }].slice(-60);
+  const proxy = state.seg.mode !== 'direct';
+  const down = proxy ? Math.round(level * (.7 + Math.random() * .5) + Math.random() * 3e4) : 0;
+  state.traffic = [...state.traffic, { down, up: proxy ? Math.round(down * .08 + Math.random() * 2e4) : 0 }].slice(-60);
   state.total.down += down; state.total.up += state.traffic.at(-1).up;
   renderSpeed();
   const [lv, text] = demoLogs[tick++ % demoLogs.length];

@@ -19,8 +19,6 @@ void main() {
       requests.add('${request.method} ${request.uri.path} $auth $body');
       final response = request.response;
       switch (request.uri.path) {
-        case '/traffic':
-          response.write('{"up":1,"down":2}\n{"up":3,"down":4}\n');
         case '/logs':
           response.write(
             '{"type":"info","payload":"a"}\n'
@@ -66,11 +64,6 @@ void main() {
     expect(() => api.delay('missing'), throwsA(isA<ClashApiException>()));
   });
 
-  test('逐行解析流量', () async {
-    expect(await api.traffic().toList(), [(up: 1, down: 2), (up: 3, down: 4)]);
-    expect(await api.trafficTotal(), (up: 3, down: 4));
-  });
-
   test('逐行解析日志', () async {
     expect(await api.logs().toList(), [
       (level: LogLevel.info, message: 'a'),
@@ -82,7 +75,7 @@ void main() {
   test('内核掐断持续推送的连接时正常结束, 不抛错', () async {
     final cut = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(cut.close);
-    const line = '{"up":1,"down":2}\n';
+    const line = '{"type":"info","payload":"one"}\n';
     cut.listen((socket) async {
       await socket.first;
       socket.write(
@@ -94,7 +87,7 @@ void main() {
     });
     final api = ClashApi(address: '127.0.0.1:${cut.port}', secret: 's');
     addTearDown(api.close);
-    expect(await api.traffic().toList(), [(up: 1, down: 2)]);
+    expect(await api.logs().toList(), [(level: LogLevel.info, message: 'one')]);
   });
 
   test('活动连接: 没有域名时用 IP, 出站取实际节点', () async {

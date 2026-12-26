@@ -3,11 +3,63 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:kite/ui/home_page.dart';
 import 'package:kite/ui/labels.dart';
+import 'package:kite/ui/row_card.dart';
+import 'package:kite/ui/speed_card.dart';
 import 'package:kite/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('服务推送只更新代理流量卡片，配置页节点行保持不变', (tester) async {
+    tester.view.physicalSize = const Size(390, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    late MockStreamHandlerEventSink sink;
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          sink = events;
+          sink.success('stopped');
+        },
+      ),
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (_) async => null,
+    );
+    SharedPreferences.setMockInitialValues({});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://a@node.example#Tokyo');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: HomePage(state: state),
+      ),
+    );
+    sink.success('started');
+    await tester.pumpAndSettle();
+    void tick(int n) =>
+        sink.success({'up': n, 'down': 0, 'totalUp': n, 'totalDown': 0});
+    tick(1);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SpeedCard>(find.byType(SpeedCard)).total.up, 1);
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(RowItem, 'Tokyo');
+    final before = tester.widget<RowItem>(row);
+    for (var i = 2; i <= 4; i++) {
+      tick(i);
+      await tester.pump();
+      expect(tester.widget<RowItem>(row), same(before));
+    }
+    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SpeedCard>(find.byType(SpeedCard)).total.up, 4);
+  });
+
   testWidgets('添加, 选择, 编辑节点, 并提示连接失败', (tester) async {
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;

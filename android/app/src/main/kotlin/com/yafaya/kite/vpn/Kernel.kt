@@ -11,7 +11,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /** 所有内核的启停都在这一个线程里排队执行: 两种内核用同样的端口, 不能同时运行. */
-val kernelThread = Executors.newSingleThreadExecutor()!!
+val kernelThread = Executors.newSingleThreadScheduledExecutor()!!
 
 /** 分流名单: 安装包 assets 和内核工作目录里用同样的路径. */
 internal const val RULE_SETS = "rule-sets"

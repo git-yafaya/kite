@@ -75,7 +75,7 @@ class SpeedCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Column(
               children: [
-                const CardHeader(icon: Icons.speed_rounded, label: '网速'),
+                const CardHeader(icon: Icons.speed_rounded, label: '代理流量'),
                 const SizedBox(height: 12),
                 // 两列等宽, 放大太多会各自缩小, 变得一大一小.
                 MediaQuery.withClampedTextScaling(
