@@ -134,13 +134,23 @@ void main() {
     final two = state.nodes.last.id;
     await state.select(two);
 
-    links = 'hy2://b@y.com#two\nhy2://b@y.com#three';
+    links =
+        'hy2://b@y.com#two\nhy2://b@y.com#three\n'
+        'hy2://fixture@:443\nvless://demo@ ?security=tls&type=ws';
     // 地址相同等于刷新, 不会多出一个订阅.
-    expect(await state.addSubscription(url), 0);
+    expect(await state.addSubscription(url), 2);
     expect(state.subscriptions, hasLength(1));
     expect(state.nodes.map((node) => node.name), ['manual', 'two', 'three']);
     expect(state.selected, two);
     expect(state.nodes[1].outbound['server'], 'y.com');
+
+    links = 'hy2://fixture@';
+    await expectLater(
+      state.refreshSubscription(state.subscriptions.single),
+      throwsFormatException,
+    );
+    expect(state.nodes.map((node) => node.name), ['manual', 'two', 'three']);
+    expect(state.selected, two);
 
     status = HttpStatus.forbidden;
     await expectLater(

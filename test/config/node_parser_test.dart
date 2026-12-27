@@ -3,6 +3,34 @@ import 'package:kite/config/node_parser.dart';
 import 'package:kite/config/share_link.dart';
 
 void main() {
+  test('缺主机或多写 @ 的链接不把密码当成服务器或节点名', () {
+    for (final link in [
+      'hy2://fixture@',
+      'hysteria2://fixture@:443',
+      'hy2://fixture@?insecure=1#节点',
+      'hy2://fixture@extra@node.example',
+      'hy2://fixture@[extra@node.example]',
+      'vless://fixture@@node.example?security=tls&type=ws',
+      'vless://fixture@ ?security=tls&type=ws',
+      'vless://fixture@%20?security=tls&type=ws',
+    ]) {
+      expect(
+        () => parseShareLink(link),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.toString(),
+            '报错不带凭据',
+            isNot(contains('fixture')),
+          ),
+        ),
+      );
+    }
+    final node = parseShareLink('hy2://p%40ss@[2001:db8::1]:443#A@东京');
+    expect(node.name, 'A@东京');
+    expect(node.outbound['server'], '2001:db8::1');
+    expect(node.outbound['password'], 'p@ss');
+  });
+
   test('链接和 JSON 的纯空白名称使用主机名，正常名称保持原样', () {
     expect(parseShareLink('hy2://a@x.example#%20%20').name, 'x.example');
     expect(parseShareLink('hy2://a@x.example#%20JP%20').name, ' JP ');
@@ -53,6 +81,8 @@ void main() {
       final node = parseShareLink('hy2://a@[2001:db8::1]:8443/#v6');
       expect(node.outbound['server'], '2001:db8::1');
       expect(node.outbound['server_port'], 8443);
+      final local = parseShareLink('hy2://a@[fe80::1%wlan0]:443');
+      expect(local.outbound['server'], 'fe80::1%wlan0');
     });
 
     for (final link in [

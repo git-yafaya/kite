@@ -57,6 +57,11 @@ Node parseShareLink(String text) {
   final _Link link;
   try {
     final host = match[3]!.replaceAll(RegExp(r'[\[\]]'), '');
+    // IPv6 里的 %wlan0 是接口名。缺主机时正则会把用户信息当成主机，不能交给 DNS。
+    final address = host.contains(':') ? host : Uri.decodeComponent(host);
+    if (address.contains(RegExp(r'[@\s]'))) {
+      throw const FormatException('链接格式有误');
+    }
     link = (
       user: Uri.decodeComponent(match[2] ?? ''),
       host: host,
