@@ -113,7 +113,13 @@ class _ImportDialogState extends State<_ImportDialog> {
   }
 
   Future<void> _import() async {
-    final url = parseSubscriptionUrl(_controller.text);
+    final Uri? url;
+    try {
+      url = parseSubscriptionUrl(_controller.text);
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+      return;
+    }
     if (url != null) return _addSubscription(url);
     final messenger = ScaffoldMessenger.of(context);
     setState(() {
