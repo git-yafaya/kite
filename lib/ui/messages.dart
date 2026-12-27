@@ -107,6 +107,8 @@ Future<void> showSubscriptionResult(
   try {
     final skipped = await update;
     text = skipped == 0 ? '订阅已更新' : '订阅已更新，跳过 $skipped 条不支持的链接';
+  } on SubscriptionCancelled {
+    return; // 用户自己删了订阅或恢复了备份, 不算失败.
   } on SubscriptionException catch (error) {
     text = '更新订阅失败：${error.message}';
   } on FormatException catch (error) {
