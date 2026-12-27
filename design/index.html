@@ -221,8 +221,18 @@ button.card .card-head { height: 21px; }
 .field input { height: 22px; display: block; }
 .field textarea { display: block; width: 100%; resize: none; field-sizing: content; font: 13px/1.6 ui-monospace, monospace; }
 #updateLabel { font-size: 15px; }
-#updateValue { font-size: 15px; color: var(--muted); }
-#updateIcon { flex: none; width: 18px; height: 18px; margin-left: 8px; color: var(--muted); }
+#updateValue { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 更新公告: notice_card.dart */
+.notice { font-size: 14px; line-height: 22px; }
+.notice h3 { font-size: 16px; font-weight: 600; }
+.notice h4 { font-size: 15px; font-weight: 600; margin-top: 20px; }
+.notice h5 { font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 12px; }
+.notice p, .notice li { margin-top: 6px; }
+.notice ul { list-style: none; }
+.notice li { padding-left: 14px; position: relative; }
+.notice li::before { content: "•"; position: absolute; left: 0; color: var(--muted); }
+.notice small { display: block; margin-top: 6px; font-size: 13px; color: var(--muted); }
 #nodeError { color: var(--danger); font-size: 13px; margin: 0 4px; }
 .toggle { display: flex; align-items: center; width: 100%; height: 56px; padding: 0 16px; }
 .switch { position: relative; width: 52px; height: 32px; border-radius: 16px; background: color-mix(in oklab, var(--card), var(--ink) 45%); transition: background-color var(--time); }
@@ -265,7 +275,6 @@ button.card .card-head { height: 21px; }
   <symbol id="i-public" viewBox="0 0 24 24"><path d="M12 2.02C6.47 2.02 2.02 6.47 2.02 12C2.02 17.53 6.47 21.98 12 21.98C17.53 21.98 21.98 17.53 21.98 12C21.98 6.47 17.53 2.02 12 2.02ZM11.02 19.92C7.03 19.45 3.98 16.08 3.98 12C3.98 11.39 4.08 10.78 4.22 10.22L9 15V15.98C9 17.11 9.89 18 11.02 18V19.92ZM17.91 17.39C17.62 16.59 16.92 15.98 15.98 15.98H15V12.98C15 12.47 14.53 12 14.02 12H8.02V9.98H9.98C10.55 9.98 11.02 9.56 11.02 9V6.98H12.98C14.11 6.98 15 6.09 15 5.02V4.59C17.95 5.77 20.02 8.67 20.02 12C20.02 14.06 19.22 15.98 17.91 17.39Z"/></symbol>
   <symbol id="i-add" viewBox="0 0 24 24"><path d="M18 12.98H12.98V18C12.98 18.56 12.56 18.98 12 18.98C11.44 18.98 11.02 18.56 11.02 18V12.98H6C5.44 12.98 5.02 12.56 5.02 12C5.02 11.44 5.44 11.02 6 11.02H11.02V6C11.02 5.44 11.44 5.02 12 5.02C12.56 5.02 12.98 5.44 12.98 6V11.02H18C18.56 11.02 18.98 11.44 18.98 12C18.98 12.56 18.56 12.98 18 12.98Z"/></symbol>
   <symbol id="i-edit-outlined" viewBox="0 0 24 24"><path d="M14.06 9 15 9.94 5.91 18.98H5.02V18.09L14.06 9ZM17.67 3C17.39 3 17.16 3.09 16.97 3.28L15.14 5.11L18.89 8.86L20.72 7.03C21.09 6.66 21.09 6 20.72 5.62L18.38 3.28C18.19 3.09 17.91 3 17.67 3ZM14.06 6.19 3 17.25V21H6.75L17.81 9.94L14.06 6.19Z"/></symbol>
-  <symbol id="i-open-in-new" viewBox="0 0 24 24"><path d="M18 18.98H6C5.44 18.98 5.02 18.56 5.02 18V6C5.02 5.44 5.44 5.02 6 5.02H11.02C11.53 5.02 12 4.55 12 3.98C12 3.47 11.53 3 11.02 3H5.02C3.89 3 3 3.89 3 5.02V18.98C3 20.11 3.89 21 5.02 21H18.98C20.11 21 21 20.11 21 18.98V12.98C21 12.47 20.53 12 20.02 12C19.45 12 18.98 12.47 18.98 12.98V18C18.98 18.56 18.56 18.98 18 18.98ZM14.02 3.98C14.02 4.55 14.44 5.02 15 5.02H17.58L8.44 14.11C8.06 14.53 8.06 15.14 8.44 15.56C8.86 15.94 9.47 15.94 9.89 15.56L18.98 6.42V9C18.98 9.56 19.45 9.98 20.02 9.98C20.53 9.98 21 9.56 21 9V3.98C21 3.47 20.53 3 20.02 3H15C14.44 3 14.02 3.47 14.02 3.98Z"/></symbol>
   <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.28 6.7C8.91 7.08 8.91 7.73 9.28 8.11L13.17 12L9.28 15.89C8.91 16.27 8.91 16.92 9.28 17.3C9.7 17.67 10.31 17.67 10.69 17.3L15.28 12.7C15.7 12.33 15.7 11.67 15.28 11.3L10.69 6.7C10.31 6.33 9.7 6.33 9.28 6.7Z"/></symbol>
   <symbol id="i-apps" viewBox="0 0 24 24"><path d="M3.98 8.02H8.02V3.98H3.98V8.02ZM9.98 20.02H14.02V15.98H9.98V20.02ZM3.98 20.02H8.02V15.98H3.98V20.02ZM3.98 14.02H8.02V9.98H3.98V14.02ZM9.98 14.02H14.02V9.98H9.98V14.02ZM15.98 3.98V8.02H20.02V3.98H15.98ZM9.98 8.02H14.02V3.98H9.98V8.02ZM15.98 14.02H20.02V9.98H15.98V14.02ZM15.98 20.02H20.02V15.98H15.98V20.02Z"/></symbol>
   <symbol id="i-contrast" viewBox="0 0 24 24"><path d="M12 21.98C17.53 21.98 21.98 17.53 21.98 12C21.98 6.47 17.53 2.02 12 2.02C6.47 2.02 2.02 6.47 2.02 12C2.02 17.53 6.47 21.98 12 21.98ZM12.98 4.08C16.92 4.55 20.02 7.92 20.02 12C20.02 16.08 16.97 19.45 12.98 19.92V4.08Z"/></symbol>
@@ -423,7 +432,22 @@ button.card .card-head { height: 21px; }
         <div class="info"><div class="grow">sing-box 内核</div><span>1.14.11</span></div>
       </div>
       <div class="card group">
-        <button class="toggle" data-act="checkUpdate"><span class="grow" id="updateLabel">检查更新</span><span id="updateValue"></span><svg class="ic" id="updateIcon" hidden><use href="#i-open-in-new"/></svg></button>
+        <button class="toggle" data-act="checkUpdate"><span class="grow" id="updateLabel">检查更新</span><span id="updateValue"></span></button>
+      </div>
+      <div class="card notice">
+        <h3>更新公告</h3>
+        <div id="newNotice" hidden>
+          <h4>v0.4.0</h4>
+          <h5>新功能</h5>
+          <ul><li>应用内更新：发现新版本后，可直接下载并安装。入口为“设置 → 关于”。</li></ul>
+        </div>
+        <h4>v0.3.0（2026-12-27）</h4>
+        <p>本版修复了两处可能泄露节点密码的问题，建议尽快升级。</p>
+        <h5>新功能</h5>
+        <ul><li>备份和恢复：可将节点、订阅、规则和设置导出为一个文件，换手机后选择该文件即可恢复。</li></ul>
+        <h5>升级说明</h5>
+        <p>请先断开连接，再直接覆盖安装，节点、规则和设置会保留。</p>
+        <small>注：需要 Android 12 或更高版本，仅支持 64 位 ARM 设备。</small>
       </div>
     </div>
   </section>
@@ -722,14 +746,24 @@ function openNode(node) {
 
 const acts = {
   checkUpdate(b) {
-    if ($('newVersion').textContent) { snack('在浏览器中查看发布页'); return; }
     b.disabled = true;
+    if ($('newVersion').textContent) {
+      const download = percent => {
+        $('updateValue').textContent = `${percent}%`;
+        if (percent < 100) { later(300, () => download(percent + 10)); return; }
+        $('updateValue').textContent = '0.4.0';
+        b.disabled = false;
+        snack('打开系统安装界面');
+      };
+      download(0);
+      return;
+    }
     $('updateValue').textContent = '正在检查';
     later(600, () => {
-      $('updateLabel').textContent = '查看新版本';
-      $('updateValue').textContent = '0.3.0';
-      $('updateIcon').removeAttribute('hidden');
-      $('newVersion').textContent = '新版 0.3.0';
+      $('updateLabel').textContent = '立即更新';
+      $('updateValue').textContent = '0.4.0';
+      $('newNotice').hidden = false;
+      $('newVersion').textContent = '新版 0.4.0';
       b.disabled = false;
     });
   },

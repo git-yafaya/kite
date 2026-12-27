@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 没有 code_cache 对应的标签，只能从相邻的 cache 目录定位。 -->
+<paths>
+    <cache-path name="update" path="../code_cache/" />
+</paths>

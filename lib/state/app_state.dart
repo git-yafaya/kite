@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/appearance.dart';
@@ -171,8 +173,40 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> openRelease(AppRelease release) =>
-      _system.openRelease(release.page);
+  /// 随包附带的历次更新公告 (Markdown).
+  late final Future<String> notice = rootBundle.loadString('NOTICE.md');
+
+  /// 安装包的下载百分比, 没在更新时为 null.
+  final _updateProgress = ValueNotifier<int?>(null);
+  ValueListenable<int?> get updateProgress => _updateProgress;
+
+  /// 下载 [availableUpdate] 并打开系统的安装界面.
+  Future<void> installUpdate() async {
+    _updateProgress.value = 0;
+    try {
+      final apk = await downloadRelease(
+        _availableUpdate!,
+        (percent) => _updateProgress.value = percent,
+      );
+      await _foreground();
+      // 下载可能要走代理，所以下完才断开。连着 VPN 覆盖安装，网络可能无法恢复。
+      if (status == VpnStatus.started) await disconnect();
+      await _system.installApk(apk.path);
+    } finally {
+      _updateProgress.value = null;
+    }
+  }
+
+  /// 系统不允许从后台打开安装界面, 等用户回到 Kite 再继续.
+  Future<void> _foreground() async {
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+      return;
+    }
+    final resumed = Completer<void>();
+    final listener = AppLifecycleListener(onResume: resumed.complete);
+    await resumed.future;
+    listener.dispose();
+  }
 
   /// 网速只通知流量卡片，节点列表和设置页不用跟着重建。
   ValueListenable<({List<Traffic> history, Traffic total})> get traffic =>
@@ -461,6 +495,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _statusSubscription.cancel();
     _traffic.dispose();
+    _updateProgress.dispose();
     _api.close();
     _appearance.dispose();
     super.dispose();

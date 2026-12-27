@@ -1,4 +1,4 @@
-// 系统集成的平台通道: 开机自动连接, 从最近任务隐藏, 控制中心开关, 打开发布页.
+// 系统集成的平台通道: 开机自动连接, 从最近任务隐藏, 控制中心开关, 安装新版本.
 import 'package:flutter/services.dart';
 
 /// 名称与 Kotlin 侧发送的字符串一致. unsupported 表示系统不能代为添加.
@@ -21,6 +21,7 @@ class SystemChannel {
     return TileResult.values.byName(result!);
   }
 
-  Future<bool> openRelease(Uri page) async =>
-      (await _channel.invokeMethod<bool>('openRelease', page.toString()))!;
+  /// 打开系统的安装界面, 由用户确认.
+  Future<void> installApk(String path) =>
+      _channel.invokeMethod('installApk', path);
 }

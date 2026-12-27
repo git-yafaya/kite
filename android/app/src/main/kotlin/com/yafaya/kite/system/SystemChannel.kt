@@ -1,16 +1,15 @@
-// 平台通道的 Kotlin 侧: kite/system 负责开机自动连接, 从最近任务隐藏, 添加控制中心开关. 约定见 lib/core/system_channel.dart.
+// 平台通道的 Kotlin 侧: kite/system 负责开机自动连接, 从最近任务隐藏, 添加控制中心开关, 安装新版本. 约定见 lib/core/system_channel.dart.
 package com.yafaya.kite.system
 
 import android.app.ActivityManager
 import android.app.StatusBarManager
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
 import com.yafaya.kite.R
 import com.yafaya.kite.vpn.BootReceiver
 import com.yafaya.kite.vpn.VpnTileService
@@ -18,6 +17,7 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMethodCodec
+import java.io.File
 
 class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
@@ -44,15 +44,9 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
                 result.success(null)
             }
             "addTile" -> addTile(result)
-            "openRelease" -> {
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(call.arguments as String))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    context.startActivity(intent)
-                    result.success(true)
-                } catch (_: ActivityNotFoundException) {
-                    result.success(false)
-                }
+            "installApk" -> {
+                installApk(File(call.arguments as String))
+                result.success(null)
             }
             else -> result.notImplemented()
         }
@@ -66,6 +60,15 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
         if (active == enabled) return
         val state = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
         manager.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP or PackageManager.SYNCHRONOUS)
+    }
+
+    private fun installApk(apk: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.update", apk)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
     }
 
     /** 弹出系统的确认框. Android 12 没有这个功能, 和其他失败一样回复 unsupported. */

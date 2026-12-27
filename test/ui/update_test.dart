@@ -69,27 +69,41 @@ class _Response extends Fake implements HttpClientResponse {
   );
 }
 
+String _release(String tag) =>
+    '{"tag_name":"$tag","body":"- 新版公告",'
+    '"assets":[{"name":"kite-$tag.apk","size":4}]}';
+
 void main() {
-  testWidgets('手动检查，失败能重试，只有用户点按才打开发布页', (tester) async {
+  testWidgets('手动检查，失败能重试，只有用户点按才安装新版本', (tester) async {
     final github = _GitHub();
     final old = HttpOverrides.current;
     HttpOverrides.global = github;
     addTearDown(() => HttpOverrides.global = old);
     final messenger = tester.binding.defaultBinaryMessenger;
+    late MockStreamHandlerEventSink status;
+    final calls = <MethodCall>[];
     messenger.setMockStreamHandler(
       const EventChannel('kite/vpn/status'),
-      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          status = sink;
+          sink.success('stopped');
+        },
+      ),
     );
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('kite/vpn'),
-      (_) async => {'app': '0.1.0', 'core': '1.14.11'},
-    );
-    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'stop') calls.add(call);
+      return call.method == 'versions'
+          ? {'app': '0.1.0', 'core': '1.14.11'}
+          : null;
+    });
     messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
       call,
     ) async {
-      // 加载时也会同步系统开关, 这里只统计打开发布页.
-      if (call.method == 'openRelease') calls.add(call);
+      // 加载时也会同步系统开关, 这里只统计断开和安装.
+      if (call.method == 'installApk') calls.add(call);
       return true;
     });
     SharedPreferences.setMockInitialValues({});
@@ -103,6 +117,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(github.urls, isEmpty);
+    expect(find.text('更新公告'), findsOneWidget);
+    expect(find.text('v0.1.0（2026-12-27）'), findsOneWidget);
     github.responses.add(Future.value(_Response(404, '')));
     await tester.tap(find.text('检查更新'));
     await tester.pumpAndSettle();
@@ -111,7 +127,7 @@ void main() {
       github.urls.single.toString(),
       'https://api.github.com/repos/git-yafaya/kite/releases/latest',
     );
-    github.responses.add(Future.value(_Response(200, '{"tag_name":"v0.1.0"}')));
+    github.responses.add(Future.value(_Response(200, _release('v0.1.0'))));
     await tester.tap(find.text('检查更新'));
     await tester.pumpAndSettle();
     expect(find.text('已是最新版本'), findsOneWidget);
@@ -120,16 +136,32 @@ void main() {
     await tester.tap(find.text('检查更新'));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    next.complete(_Response(200, '{"tag_name":"v0.2.0"}'));
+    next.complete(_Response(200, _release('v99.0.0')));
     await tester.pumpAndSettle();
-    expect(find.text('0.2.0'), findsOneWidget);
+    expect(find.text('99.0.0'), findsOneWidget);
+    expect(find.text('v99.0.0'), findsOneWidget);
+    expect(find.text('新版公告'), findsOneWidget);
     expect(calls, isEmpty);
-    await tester.tap(find.text('查看新版本'));
+
+    github.responses.add(Future.value(_Response(503, '')));
+    await tester.tap(find.text('立即更新'));
     await tester.pumpAndSettle();
-    expect(calls.single.method, 'openRelease');
-    expect(
-      calls.single.arguments,
-      'https://github.com/git-yafaya/kite/releases/tag/v0.2.0',
-    );
+    expect(find.text('下载失败（HTTP 503）'), findsOneWidget);
+    expect(calls, isEmpty);
+
+    // 已下载完整的安装包直接安装；在后台时等回到 Kite，先断开再打开安装界面。
+    final apk = File('${Directory.systemTemp.path}/kite-99.0.0.apk')
+      ..writeAsStringSync('apk!');
+    addTearDown(apk.deleteSync);
+    status.success('started');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.tap(find.text('立即更新'));
+    await tester.pump();
+    expect(calls, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect([for (final call in calls) call.method], ['stop', 'installApk']);
+    expect(calls.last.arguments, apk.path);
+    expect(find.text('99.0.0'), findsOneWidget);
   });
 }

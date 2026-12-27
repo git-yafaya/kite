@@ -1,9 +1,9 @@
-// 关于页: Kite 和内核的版本，手动检查正式版。
-import 'package:flutter/services.dart';
+// 关于页: Kite 和内核的版本，检查并安装正式版，更新公告。
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'card_group.dart';
+import 'notice_card.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key, required this.state});
@@ -32,10 +32,30 @@ class AboutPage extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         CardGroup(children: [_UpdateRow(state: state)]),
+        const SizedBox(height: 12),
+        FutureBuilder(
+          future: state.notice,
+          builder: (_, snapshot) => snapshot.hasData
+              ? ListenableBuilder(
+                  listenable: state,
+                  builder: (_, _) => NoticeCard(
+                    _withRelease(snapshot.requireData, state.availableUpdate),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     ),
   );
 }
+
+/// 新版本的公告排在随包公告的最前面.
+String _withRelease(String notice, AppRelease? release) => release == null
+    ? notice
+    : notice.replaceFirst(
+        '\n## ',
+        '\n## v${release.version}\n\n${release.notice}\n\n## ',
+      );
 
 class _UpdateRow extends StatefulWidget {
   const _UpdateRow({required this.state});
@@ -65,60 +85,55 @@ class _UpdateRowState extends State<_UpdateRow> {
     }
   }
 
-  Future<void> _open(AppRelease release) async {
-    final opened = await widget.state.openRelease(release);
-    if (opened || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('没有可用的浏览器'),
-        action: SnackBarAction(
-          label: '复制链接',
-          onPressed: () =>
-              Clipboard.setData(ClipboardData(text: release.page.toString())),
-        ),
-      ),
-    );
+  Future<void> _install() async {
+    setState(() => _message = null);
+    try {
+      await widget.state.installUpdate();
+    } on UpdateException catch (error) {
+      if (mounted) setState(() => _message = error.message);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final release = widget.state.availableUpdate;
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      title: Text(
-        release == null ? '检查更新' : '查看新版本',
-        style: const TextStyle(fontSize: 15),
-      ),
-      // 结果和版本号都放在右边, 检查前后行高不变.
-      trailing: _checking
-          ? const SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                semanticsLabel: '正在检查',
-              ),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  release?.version ?? _message ?? '',
-                  style: TextStyle(fontSize: 15, color: muted),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: widget.state.updateProgress,
+    builder: (context, progress, _) {
+      final release = widget.state.availableUpdate;
+      final result = progress == null
+          ? _message ?? release?.version ?? ''
+          : '$progress%';
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        title: Text(
+          release == null ? '检查更新' : '立即更新',
+          style: const TextStyle(fontSize: 15),
+        ),
+        // 结果, 版本号和进度都放在右边, 行高始终不变.
+        trailing: _checking
+            ? const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  semanticsLabel: '正在检查',
                 ),
-                if (release != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(Icons.open_in_new_rounded, size: 18, color: muted),
-                ],
-              ],
-            ),
-      onTap: _checking
-          ? null
-          : release == null
-          ? _check
-          : () => _open(release),
-    );
-  }
+              )
+            : Text(
+                result,
+                semanticsLabel: progress == null ? null : '正在下载 $result',
+                style: TextStyle(
+                  fontSize: 15,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+        onTap: _checking || progress != null
+            ? null
+            : release == null
+            ? _check
+            : _install,
+      );
+    },
+  );
 }
 
 class _InfoRow extends StatelessWidget {
