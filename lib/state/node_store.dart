@@ -142,8 +142,8 @@ class NodeStore {
       throw const SubscriptionCancelled('订阅已删除，本次刷新已取消');
     }
     final old = nodes.where((node) => node.subscriptionId == id).toList();
+    if (sameSubscriptionNodes(old, fresh)) return false;
     final adopted = adoptNodes(subscriptionId: id, old: old, fresh: fresh);
-    if (jsonEncode(adopted) == jsonEncode(old)) return false;
     return _save(
       [
         for (final node in nodes)

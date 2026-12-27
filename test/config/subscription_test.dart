@@ -75,6 +75,37 @@ void main() {
     expect(refresh([c, node('new-d', 10443)]), ['a', 'b']);
   });
 
+  test('混淆字段顺序变化不影响同名节点匹配，跳跃端口列表仍区分顺序', () {
+    Node oldNode(String id, List<String> ports) => Node(
+      id: id,
+      name: '同名',
+      subscriptionId: 's',
+      outbound: {
+        'type': 'hysteria2',
+        'server': 'node.example',
+        'server_ports': ports,
+        // 0.1.0 保存的 password 在 obfs 前面。
+        'password': 'demo',
+        'obfs': {'type': 'gecko', 'password': 'test'},
+        'tls': {'enabled': true},
+      },
+    );
+    final old = [
+      oldNode('a', ['443:443', '8443:8443']),
+      oldNode('b', ['8443:8443', '443:443']),
+    ];
+    final fresh = parseSubscription(
+      _encode(
+        'hy2://demo@node.example:8443,443?obfs=gecko&obfs-password=test#同名\n'
+        'hy2://demo@node.example:443,8443?obfs=gecko&obfs-password=test#同名',
+      ),
+    ).nodes;
+    final next = adoptNodes(subscriptionId: 's', old: old, fresh: fresh);
+    expect(next.map((n) => n.id), ['b', 'a']);
+    expect(sameSubscriptionNodes(old, fresh), isFalse);
+    expect(sameSubscriptionNodes(old, fresh.reversed.toList()), isTrue);
+  });
+
   test('只有 http(s) 地址算订阅', () {
     expect(parseSubscriptionUrl(' https://example.com/s/x \n')?.path, '/s/x');
     for (final text in ['hy2://a@x.com', '{"a":1}', 'https://', 'abc']) {

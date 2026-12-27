@@ -2,6 +2,8 @@
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:collection/collection.dart' show DeepCollectionEquality;
+
 import 'node.dart';
 import 'port.dart';
 import 'share_link.dart';
@@ -64,6 +66,13 @@ bool validSubscriptionPort(Uri url) => validPort(url.port);
   return (nodes: nodes, skipped: skipped);
 }
 
+// 不同版本的 JSON 字段顺序可能不同。比较名称和出站内容，保留数组的顺序。
+const _contentEquality = DeepCollectionEquality();
+List<Object> _content(Node node) => [node.name, node.outbound];
+
+bool sameSubscriptionNodes(List<Node> old, List<Node> fresh) =>
+    _contentEquality.equals(old.map(_content), fresh.map(_content));
+
 /// 刷新后沿用原节点的 ID，避免同名节点换序时手选项跟着换出口。
 List<Node> adoptNodes({
   required String subscriptionId,
@@ -75,7 +84,10 @@ List<Node> adoptNodes({
 
   void matchBy<T>(T Function(Node) key) {
     if (remaining.isEmpty) return;
-    final groups = <T, Queue<Node>>{};
+    final groups = HashMap<T, Queue<Node>>(
+      equals: _contentEquality.equals,
+      hashCode: _contentEquality.hash,
+    );
     for (final node in remaining) {
       (groups[key(node)] ??= Queue<Node>()).add(node);
     }
@@ -90,7 +102,7 @@ List<Node> adoptNodes({
   }
 
   // 先在整份列表里匹配原配置。否则插在前面的新节点会拿走后面同名节点的 ID。
-  matchBy((node) => (node.name, jsonEncode(node.outbound)));
+  matchBy(_content);
   matchBy((node) => node.name);
   return [
     for (final (index, node) in fresh.indexed)
