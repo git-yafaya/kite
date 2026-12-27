@@ -1,9 +1,63 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/core/subscription_client.dart';
 
 void main() {
+  test('订阅支持未压缩、分块和多段 gzip，截断或损坏时拒绝部分正文', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    const links = 'hy2://demo@a.example#first\nhy2://demo@b.example#second';
+    final body = '${base64.encode(utf8.encode(links))}\r\n';
+    final bytes = ascii.encode(body);
+    final full = gzip.encode(bytes);
+    final split = [
+      ...gzip.encode(bytes.sublist(0, 30)),
+      ...gzip.encode(bytes.sublist(30)),
+    ];
+    final cases = {
+      'plain': bytes,
+      'gzip': full,
+      'chunked': full,
+      'split': split,
+      'half': full.sublist(0, full.length ~/ 2),
+      'trailer': full.sublist(0, full.length - 1),
+      'partial-split': split.sublist(0, split.length - 3),
+      'wrong': [...full.take(full.length - 1), full.last ^ 1],
+    };
+    server.listen((request) async {
+      final name = request.uri.path.substring(1);
+      final data = cases[name]!;
+      final response = request.response;
+      if (name != 'plain') {
+        response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+      }
+      if (name == 'chunked') {
+        response.add(data.sublist(0, 12));
+        await response.flush();
+        response.add(data.sublist(12));
+      } else {
+        response.contentLength = data.length;
+        response.add(data);
+      }
+      await response.close();
+    });
+
+    Future<String> fetch(String name) =>
+        fetchSubscription(Uri.parse('http://127.0.0.1:${server.port}/$name'));
+    for (final name in ['plain', 'gzip', 'chunked', 'split']) {
+      expect(await fetch(name), body, reason: name);
+    }
+    for (final name in ['half', 'trailer', 'partial-split', 'wrong']) {
+      await expectLater(
+        fetch(name),
+        throwsA(isA<SubscriptionException>()),
+        reason: name,
+      );
+    }
+  });
+
   test('跟随正常跳转，错误跳转地址不会泄漏订阅凭据或抛出底层异常', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

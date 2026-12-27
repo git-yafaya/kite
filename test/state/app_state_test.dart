@@ -203,6 +203,41 @@ void main() {
     expect(state.nodes.single.outbound['server_port'], 8443);
   });
 
+  test('截断的 gzip 订阅不能用半个地址覆盖原节点和选择', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final body = base64.encode(
+      utf8.encode('hy2://demo@a.example#first\nhy2://demo@b.example#second'),
+    );
+    var data = gzip.encode(ascii.encode(body));
+    server.listen((request) async {
+      request.response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
+      request.response.contentLength = data.length;
+      request.response.add(data);
+      await request.response.close();
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.addSubscription(
+      Uri.parse('http://127.0.0.1:${server.port}/sub'),
+    );
+    final source = state.subscriptions.single;
+    final selected = state.nodes.last.id;
+    await state.select(selected);
+    calls.clear();
+    data = data.sublist(0, data.length ~/ 2);
+    await expectLater(
+      state.refreshSubscription(source),
+      throwsA(isA<SubscriptionException>()),
+    );
+    expect(state.refreshing, isEmpty);
+    expect(calls, isEmpty);
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.nodes.map((node) => node.name), ['first', 'second']);
+    expect(reloaded.selected, selected);
+  });
+
   test('非法订阅端口给出可显示的错误，保留现有节点', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);
