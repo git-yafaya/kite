@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -62,10 +63,46 @@ void main() {
     ]);
   });
 
-  test('内核掐断持续推送的连接时正常结束, 不抛错', () async {
+  for (final sent in [false, true]) {
+    test('收到第一条日志${sent ? "后" : "前"}退出，立即断开本次请求', () async {
+      final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(listener.close);
+      final client = ClashApi(
+        address: '127.0.0.1:${listener.port}',
+        secret: 's',
+      );
+      addTearDown(client.close);
+      final received = Completer<LogEntry>();
+      final logs = client.logs().listen(received.complete);
+      final socket = await listener.first;
+      addTearDown(socket.destroy);
+      final lines = StreamIterator(
+        utf8.decoder.bind(socket).transform(const LineSplitter()),
+      );
+      do {
+        expect(await lines.moveNext(), isTrue);
+      } while (lines.current.isNotEmpty);
+      if (sent) {
+        const line = '{"type":"info","payload":"one"}\n';
+        socket.write(
+          'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n'
+          '${line.length.toRadixString(16)}\r\n$line\r\n',
+        );
+        await socket.flush();
+        expect((await received.future).message, 'one');
+        await pumpEventQueue(); // 等客户端读完这一条，进入等待下一条的状态。
+      }
+      // 内核不再发送数据，也不主动结束响应。
+      const limit = Duration(seconds: 2);
+      await logs.cancel().timeout(limit);
+      expect(await lines.moveNext().timeout(limit), isFalse);
+    });
+  }
+
+  test('内核途中断开时只保留完整日志，半行不会被当成一条 JSON', () async {
     final cut = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(cut.close);
-    const line = '{"type":"info","payload":"one"}\n';
+    const line = '{"type":"info","payload":"one"}\n{"type":"info","pay';
     cut.listen((socket) async {
       await socket.first;
       socket.write(

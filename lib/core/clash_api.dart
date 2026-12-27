@@ -1,4 +1,5 @@
 // sing-box clash_api 的 HTTP 客户端: 切模式, 切节点, 测延迟, 日志.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -54,20 +55,36 @@ class ClashApi {
 
   void close() => _client.close(force: true);
 
-  /// 逐行读取持续推送的接口. 断开 VPN 时内核会直接掐断连接, 算正常结束.
+  /// 等首条日志时内核可能还没发响应头。取消要能中止请求，也要能取消已开始的响应流。
   Stream<Map<String, dynamic>> _jsonLines(String path) async* {
+    final request = await _open('GET', path);
     try {
-      final response = await _send('GET', path);
-      final lines = response
+      // yield* 会把取消传给响应流。await for 要等下一条日志才能退出。
+      final response = _send(request, path);
+      yield* response
+          .asStream()
+          .asyncExpand((body) => body)
           .transform(utf8.decoder)
-          .transform(const LineSplitter());
-      await for (final line in lines) {
-        yield jsonDecode(line) as Map<String, dynamic>;
-      }
-    } on HttpException {
-      return;
+          .transform(const LineSplitter())
+          .transform(_logDecoder);
+    } finally {
+      request.abort();
     }
   }
+
+  static final _logDecoder =
+      StreamTransformer<String, Map<String, dynamic>>.fromHandlers(
+        handleData: (line, sink) =>
+            sink.add(jsonDecode(line) as Map<String, dynamic>),
+        handleError: (error, stack, sink) {
+          // 内核断开时立即结束，避免 LineSplitter 随后把半行当成完整 JSON。
+          if (error is HttpException) {
+            sink.close();
+          } else {
+            sink.addError(error, stack);
+          }
+        },
+      );
 
   Future<Map<String, dynamic>> _requestJson(String path) async =>
       jsonDecode(await _request('GET', path)) as Map<String, dynamic>;
@@ -77,28 +94,35 @@ class ClashApi {
     String path, {
     Map<String, dynamic>? body,
   }) async {
-    final response = await _send(method, path, body: body);
-    return utf8.decodeStream(response);
+    final request = await _open(method, path);
+    if (body != null) {
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(body));
+    }
+    return utf8.decodeStream(await _send(request, path));
   }
 
-  Future<HttpClientResponse> _send(
-    String method,
-    String path, {
-    Map<String, dynamic>? body,
-  }) async {
+  Future<HttpClientRequest> _open(String method, String path) async {
     final request = await _client.openUrl(
       method,
       Uri.parse('http://$address$path'),
     );
     request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $secret');
-    if (body != null) {
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(body));
-    }
+    return request;
+  }
+
+  Future<HttpClientResponse> _send(
+    HttpClientRequest request,
+    String path,
+  ) async {
     final response = await request.close();
     if (response.statusCode >= HttpStatus.badRequest) {
       final message = await utf8.decodeStream(response);
-      throw ClashApiException('$method $path', response.statusCode, message);
+      throw ClashApiException(
+        '${request.method} $path',
+        response.statusCode,
+        message,
+      );
     }
     return response;
   }
