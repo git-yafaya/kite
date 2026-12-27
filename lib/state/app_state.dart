@@ -351,12 +351,11 @@ class AppState extends ChangeNotifier {
 
   /// [old] 是正在编辑的那条, 新规则留在它的位置. 同一网址只留一条.
   Future<void> saveSiteRule(SiteRule rule, {SiteRule? old}) {
-    final same = _siteRules.where((other) => other.site == rule.site);
-    final replaced = old ?? same.firstOrNull;
+    final replaced = old ?? _siteRules.where(rule.sameSite).firstOrNull;
     return _updateSiteRules([
       if (replaced == null) rule,
       for (final other in _siteRules)
-        if (other == replaced) rule else if (other.site != rule.site) other,
+        if (other == replaced) rule else if (!rule.sameSite(other)) other,
     ]);
   }
 

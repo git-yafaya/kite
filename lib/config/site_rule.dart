@@ -13,6 +13,25 @@ class SiteRule {
   /// 为 false 时走代理.
   final bool direct;
 
+  /// 比较内核实际使用的地址，保留用户输入的写法。
+  bool sameSite(SiteRule other) {
+    if (site == other.site) return true;
+    if (!site.contains(':') && !other.site.contains(':')) return false;
+    final a = _address(site);
+    final b = _address(other.site);
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  String? get mappedIPv4 {
+    if (!site.contains(':')) return null;
+    final address = _address(site);
+    return address != null && address.length == 4 ? address.join('.') : null;
+  }
+
   Map<String, dynamic> toJson() => {'site': site, 'direct': direct};
 }
 
@@ -34,15 +53,22 @@ String parseSite(String text) {
   return host;
 }
 
-bool isIp(String text) => _parses(Uri.parseIPv4Address, text) || isIpv6(text);
+bool isIp(String text) => _address(text) != null;
 
-bool isIpv6(String text) => _parses(Uri.parseIPv6Address, text);
+bool isIpv6(String text) => text.contains(':') && isIp(text);
 
-bool _parses(List<int> Function(String) parse, String text) {
+List<int>? _address(String text) {
   try {
-    parse(text);
-    return true;
+    if (!text.contains(':')) return Uri.parseIPv4Address(text);
+    final bytes = Uri.parseIPv6Address(text);
+    // sing-box 会把 ::ffff:0:0/96 下的映射地址还原成 IPv4。
+    if (bytes[10] == 0xff &&
+        bytes[11] == 0xff &&
+        bytes.take(10).every((b) => b == 0)) {
+      return bytes.sublist(12);
+    }
+    return bytes;
   } on FormatException {
-    return false;
+    return null;
   }
 }

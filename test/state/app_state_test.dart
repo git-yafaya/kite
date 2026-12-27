@@ -543,6 +543,53 @@ void main() {
     expect(starts(), hasLength(1));
   });
 
+  test('同一 IPv6 的全写和缩写只留最后确认的去向，重开后与启动配置一致', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.importText('hy2://demo@node.example');
+    const full = '2001:0DB8:0000:0000:0000:0000:0000:0001';
+    const short = '2001:db8::1';
+    await state.saveSiteRule(const SiteRule(site: full, direct: true));
+    await state.saveSiteRule(const SiteRule(site: '2001:db8::2', direct: true));
+    for (final site in [short, full]) {
+      final direct = site == full;
+      await state.saveSiteRule(SiteRule(site: site, direct: direct));
+      expect(state.siteRules.map((r) => r.site), ['2001:db8::2', site]);
+      final rules = launchConfig(calls.last)['route']['rules'] as List;
+      final ips = rules.where((r) => r['ip_cidr'] != null);
+      expect(ips, hasLength(2));
+      expect(
+        ips.singleWhere((r) => r['ip_cidr'] == '$site/128')['outbound'],
+        direct ? directTag : proxyTag,
+      );
+    }
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    expect(reloaded.siteRules.map((r) => r.site), ['2001:db8::2', full]);
+    expect(reloaded.siteRules.last.direct, isTrue);
+  });
+
+  test('重新保存已有规则时合并旧版留下的等价地址，不影响其他域名', () async {
+    SharedPreferences.setMockInitialValues({
+      'site_rules': jsonEncode(const [
+        SiteRule(site: '2001:db8::1', direct: true),
+        SiteRule(site: 'site.example', direct: false),
+        SiteRule(site: '2001:DB8:0:0:0:0:0:1', direct: false),
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.siteRules, hasLength(3));
+    await state.saveSiteRule(
+      const SiteRule(site: '2001:db8::0001', direct: false),
+      old: state.siteRules.last,
+    );
+    expect(state.siteRules.map((r) => r.site), [
+      'site.example',
+      '2001:db8::0001',
+    ]);
+  });
+
   test('广告拦截: 重新加载后保留, 磁贴配置跟着更新, 连接中切换才重载', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);

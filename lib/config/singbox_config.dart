@@ -52,9 +52,18 @@ Map<String, dynamic> buildConfig({
   final ruleMode = RouteMode.rule.clashName;
   final globalMode = RouteMode.global.clashName;
   final directMode = RouteMode.direct.clashName;
-  // 长的更具体, 排在前面: 指定了 example.com 之后还能单独指定 www.example.com.
-  final sites = [...siteRules]
-    ..sort((a, b) => b.site.length.compareTo(a.site.length));
+  final sites = <SiteRule>[];
+  for (final rule in siteRules) {
+    final ipv4 = rule.mappedIPv4;
+    if (ipv4 == null) {
+      sites.add(rule);
+    } else if (!siteRules.any((other) => other.site == ipv4)) {
+      // 旧版同时保存两种写法时，内核只能命中普通 IPv4。升级不改变这个去向。
+      sites.add(SiteRule(site: ipv4, direct: rule.direct));
+    }
+  }
+  // 更具体的域名排在前面，指定了 example.com 后还能单独指定 www.example.com。
+  sites.sort((a, b) => b.site.length.compareTo(a.site.length));
 
   return {
     'dns': {

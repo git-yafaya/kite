@@ -2,6 +2,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/config/site_rule.dart';
 
 void main() {
+  test('IPv6 的等价写法指向同一地址，映射地址与对应 IPv4 命中同一规则', () {
+    SiteRule rule(String value) =>
+        SiteRule(site: parseSite(value), direct: false);
+    final base = rule('2001:DB8::1');
+    expect(base.sameSite(rule('https://[2001:db8:0:0:0:0:0:1]/')), isTrue);
+    expect(base.sameSite(rule('2001:db8::2')), isFalse);
+    final mapped = rule('::ffff:192.0.2.1');
+    expect(mapped.sameSite(rule('::ffff:c000:201')), isTrue);
+    expect(mapped.sameSite(rule('192.0.2.1')), isTrue);
+    expect(rule('192.0.2.1').sameSite(mapped), isTrue);
+    expect(rule('::192.0.2.1').sameSite(mapped), isFalse);
+    expect(rule('::1').sameSite(rule('0.0.0.1')), isFalse);
+    expect(mapped.sameSite(rule('example.com')), isFalse);
+  });
+
   test('网址只留域名, IP 原样保留', () {
     for (final (text, site) in [
       (' Example.com ', 'example.com'),

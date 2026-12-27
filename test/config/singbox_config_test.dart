@@ -149,6 +149,49 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
+  test('IPv4 映射地址按内核实际收到的 IPv4 匹配，不作为域名解析', () {
+    final config = buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      siteRules: const [SiteRule(site: '::ffff:c000:201', direct: false)],
+    );
+    final rules = config['route']['rules'] as List;
+    final rule = rules.singleWhere((r) => r['clash_mode'] == 'Rule');
+    expect(rule['ip_cidr'], '192.0.2.1/32');
+    expect(rule['outbound'], proxyTag);
+    expect(
+      (config['dns']['rules'] as List).any((r) => r['domain_suffix'] != null),
+      isFalse,
+    );
+  });
+
+  test('旧数据同时有映射写法和普通 IPv4 时，保留原先实际命中的方向', () {
+    for (final direct in [false, true]) {
+      final ip = SiteRule(site: '192.0.2.1', direct: direct);
+      final mapped = SiteRule(site: '::ffff:c000:201', direct: !direct);
+      for (final sites in [
+        [ip, mapped],
+        [mapped, ip],
+      ]) {
+        final config = buildConfig(
+          nodes: parseNodes('hy2://a@x.com'),
+          selected: autoTag,
+          mode: RouteMode.rule,
+          clashAddress: '127.0.0.1:9797',
+          clashSecret: 'secret',
+          siteRules: sites,
+        );
+        final rules = config['route']['rules'] as List;
+        final rule = rules.singleWhere((r) => r['ip_cidr'] == '192.0.2.1/32');
+        expect(rule['outbound'], direct ? directTag : proxyTag);
+        expect(sites, hasLength(2));
+      }
+    }
+  });
+
   test('广告拦截: 默认不加载名单, 开启后排在自己指定的规则之后, 默认规则之前', () {
     Map<String, dynamic> config({required bool blockAds}) => buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
