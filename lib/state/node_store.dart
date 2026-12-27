@@ -17,6 +17,11 @@ class ConfigNotApplied implements Exception {
   final String reason;
 }
 
+/// 下载成功，但删除或恢复备份已经取消了原请求。
+class SubscriptionCancelled extends SubscriptionException {
+  const SubscriptionCancelled(super.message);
+}
+
 class NodeStore {
   NodeStore(this._prefs, this._check, this._changed, this._apply)
     : nodes = [
@@ -130,7 +135,11 @@ class NodeStore {
     Subscription? add,
   }) async {
     if (revision != _restoreRevision) {
-      throw const SubscriptionException('已恢复备份，旧的订阅请求已取消');
+      throw const SubscriptionCancelled('已恢复备份，旧的订阅请求已取消');
+    }
+    // 删除和刷新可能交错。同一网址重新添加后已是另一个订阅。
+    if (add == null && !subscriptions.any((source) => source.id == id)) {
+      throw const SubscriptionCancelled('订阅已删除，本次刷新已取消');
     }
     final old = nodes.where((node) => node.subscriptionId == id).toList();
     final adopted = adoptNodes(subscriptionId: id, old: old, fresh: fresh);

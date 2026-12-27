@@ -289,9 +289,52 @@ void main() {
     expect(s.nodes, isEmpty);
     await s.addSubscription(url);
     reply.complete();
-    await expectLater(adding, throwsA(isA<SubscriptionException>()));
+    await expectLater(adding, throwsA(isA<SubscriptionCancelled>()));
     expect(s.subscriptions.single.url, url);
     expect(s.nodes.single.name, 'new');
+  });
+
+  test('删除确认后发出的刷新不能写回已删订阅，重加同网址后备份仍能恢复', () async {
+    final server = await subscriptionServer();
+    final requested = Completer<void>(), reply = Completer<void>();
+    server.listen((request) async {
+      final old = !requested.isCompleted;
+      if (old) {
+        requested.complete();
+        await reply.future;
+      }
+      final host = old ? 'late.example' : 'new.example';
+      request.response.write(base64.encode(utf8.encode('hy2://demo@$host')));
+      await request.response.close();
+    });
+    final url = Uri.parse('http://127.0.0.1:${server.port}/sub');
+    final state = await load({
+      ...source(),
+      'subscriptions': jsonEncode([
+        {'id': 'sub', 'url': url.toString()},
+      ]),
+    });
+    await state.importText('hy2://demo@manual.example');
+    final old = state.subscriptions.single;
+    final deletion = state.removeSubscription(old.id);
+    // 删除还在检查剩余节点时，原订阅卡片仍能发出刷新请求。
+    final refresh = state.refreshSubscription(old);
+    await requested.future;
+    await deletion;
+    expect(state.subscriptions, isEmpty);
+    expect(state.selected, autoTag);
+    await state.addSubscription(url);
+    final current = state.subscriptions.single.id;
+    expect(current, isNot(old.id));
+    calls.clear();
+    reply.complete();
+    await expectLater(refresh, throwsA(isA<SubscriptionCancelled>()));
+    expect(calls, isEmpty);
+    expect(state.refreshing, isEmpty);
+    expect(await state.exportBackup(), isTrue);
+    final backup = (await state.pickBackup())!;
+    expect(backup.nodes.map((n) => n.name), ['manual.example', 'new.example']);
+    expect(backup.nodes.last.subscriptionId, current);
   });
 
   test('旧版混贴地址随备份保留，恢复与刷新均不向原服务器传出第二条链接', () async {

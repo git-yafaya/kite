@@ -36,7 +36,7 @@ export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/system_channel.dart' show TileResult;
 export '../core/vpn_channel.dart' show Traffic, VpnStatus;
 export 'flow_log.dart' show DirectReason, SiteFlow;
-export 'node_store.dart' show ConfigNotApplied;
+export 'node_store.dart' show ConfigNotApplied, SubscriptionCancelled;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
