@@ -69,7 +69,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
             var server = commandServer
             try {
                 TestKernel.stop()
-                val json = JSONObject(config)
+                val json = parseLaunchConfig(config)
                 val clash = json.getJSONObject("experimental").getJSONObject("clash_api")
                 val previous = monitor?.finish(clash) ?: Bytes()
                 monitor?.close()

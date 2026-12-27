@@ -3,6 +3,7 @@ package com.yafaya.kite.vpn
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -10,6 +11,28 @@ import java.io.File
 
 class SavedConfigTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun rejectCredentialsInSavedHostBeforeStartingEvenWhenAnotherNodeIsSelected() {
+        val saved = SavedConfig(folder.root)
+        for (type in listOf("hysteria2", "vless")) {
+            val config = """{"outbounds":[
+                {"type":"selector","default":"good"},
+                {"type":"hysteria2","tag":"good","server":"node.example","password":"demo@123"},
+                {"type":"$type","tag":"bad","server":"fixture@"}
+            ],"route":{"rule_set":[{"initial_path":"rule-sets/geosite-cn.srs"}]}}"""
+            saved.save(config, """{"good":"JP@东京","bad":"fixture@"}""")
+            saved.upgrade { error("已有启动配置") }
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                parseLaunchConfig(saved.config)
+            }
+            assertFalse(error.message!!.contains("fixture"))
+            assertEquals(config, saved.config)
+            saved.save(config.replace("fixture@", "other.example"), """{"good":"JP@东京","bad":"已修复"}""")
+            val nodes = parseLaunchConfig(saved.config).getJSONArray("outbounds")
+            assertEquals("good", nodes.getJSONObject(0).getString("default"))
+            assertEquals("demo@123", nodes.getJSONObject(1).getString("password"))
+        }
+    }
 
     @Test fun upgradeBeforeFirstTileClick() {
         val file = folder.newFile("kite-config.json")
