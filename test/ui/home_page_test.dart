@@ -95,6 +95,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('不支持 trojan:// 链接'), findsOneWidget);
 
+    // 真发出请求时, 测试环境的 HttpClient 一律返回 400, 提示会变成下载失败.
+    const joined = 'https://sub.example/feed\nhy2://demo@node.example';
+    await tester.enterText(find.byType(TextField), joined);
+    await tester.tap(find.text('导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('订阅地址请单独粘贴，一次一个'), findsOneWidget);
+    expect(find.text(joined), findsOneWidget);
+    expect(state.subscriptions, isEmpty);
+
     await tester.enterText(
       find.byType(TextField),
       'hy2://a@x.com?obfs=gecko&obfs-password=o#hk',
