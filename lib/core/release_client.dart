@@ -1,17 +1,25 @@
-// 仅在用户点按时检查、下载 GitHub 正式版，不访问节点或订阅数据。
+// 检查、下载 GitHub 正式版，不访问节点或订阅数据。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:pub_semver/pub_semver.dart';
 
 const _repo = 'git-yafaya/kite';
 final _latest = Uri.https('api.github.com', '/repos/$_repo/releases/latest');
 
+const _sha256 = 'sha256:';
 const _idleTimeout = Duration(seconds: 30);
 
-/// [size] 是安装包的字节数, [notice] 是这一版的更新公告 (Markdown).
-typedef AppRelease = ({String version, Uri apk, int size, String notice});
+/// [size] 和 [digest] 是安装包的字节数和 SHA-256, [notice] 是更新公告 (Markdown).
+typedef AppRelease = ({
+  String version,
+  Uri apk,
+  int size,
+  String digest,
+  String notice,
+});
 
 class UpdateException implements Exception {
   const UpdateException(this.message);
@@ -29,12 +37,18 @@ AppRelease? parseRelease(String body, String installed) {
     if (version <= Version.parse(installed)) return null;
     final name = 'kite-$tag.apk';
     for (final asset in assets) {
-      if (asset case {'name': final String found, 'size': final int size}
-          when found == name && size > 0) {
+      if (asset
+          case {
+            'name': final String found,
+            'size': final int size,
+            'digest': final String digest,
+          }
+          when found == name && size > 0 && digest.startsWith(_sha256)) {
         return (
           version: version.toString(),
           apk: Uri.https('github.com', '/$_repo/releases/download/$tag/$name'),
           size: size,
+          digest: digest.substring(_sha256.length),
           notice: notice,
         );
       }
@@ -43,12 +57,15 @@ AppRelease? parseRelease(String body, String installed) {
   throw const FormatException('缺少版本标签、公告或安装包');
 }
 
-Future<AppRelease?> checkRelease(String installed) async {
+/// [body] 是 GitHub 的原始响应, 可以保存下来以后再交给 [parseRelease].
+Future<({String body, AppRelease? release})> checkRelease(
+  String installed,
+) async {
   final client = HttpClient()..userAgent = 'Kite/$installed';
   try {
     final body = await _fetchLatest(client)
         .timeout(const Duration(seconds: 12));
-    return parseRelease(body, installed);
+    return (body: body, release: parseRelease(body, installed));
   } on TimeoutException {
     throw const UpdateException('检查超时，请稍后再试');
   } on IOException {
@@ -60,23 +77,50 @@ Future<AppRelease?> checkRelease(String installed) async {
   }
 }
 
-/// 下载安装包并返回它的位置, 已经下载完整时直接返回.
-/// 安装包是否可信由系统安装时核对签名.
+/// 下载安装包并返回它的位置. 上次没下完时接着下载, 已经下载完整时直接返回.
+/// 这里只核对内容完整, 是否可信由系统安装时核对签名.
 Future<File> downloadRelease(
   AppRelease release,
   void Function(int percent) onProgress,
 ) async {
   // 安卓上是 code_cache 目录，升级后系统会清空，不用自己删旧包。
   final file = File('${Directory.systemTemp.path}/kite-${release.version}.apk');
-  if (file.existsSync() && file.lengthSync() == release.size) return file;
+  final saved = file.existsSync() ? file.lengthSync() : 0;
+  if (saved != release.size) {
+    await _fetchApk(
+      release,
+      file,
+      saved < release.size ? saved : 0,
+      onProgress,
+    );
+  }
+  final digest = await sha256.bind(file.openRead()).first;
+  if ('$digest' != release.digest) {
+    file.deleteSync();
+    throw const UpdateException('安装包有误，请重试');
+  }
+  return file;
+}
+
+Future<void> _fetchApk(
+  AppRelease release,
+  File file,
+  int offset,
+  void Function(int percent) onProgress,
+) async {
   final client = HttpClient()..userAgent = 'Kite';
   try {
     final request = await client.getUrl(release.apk).timeout(_idleTimeout);
+    if (offset > 0) {
+      request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
+    }
     final response = await request.close().timeout(_idleTimeout);
-    if (response.statusCode != HttpStatus.ok) {
+    // 服务器不支持续传时返回 200 和完整内容，要从头写。
+    final resumed = response.statusCode == HttpStatus.partialContent;
+    if (!resumed && response.statusCode != HttpStatus.ok) {
       throw UpdateException('下载失败（HTTP ${response.statusCode}）');
     }
-    var received = 0;
+    var received = resumed ? offset : 0;
     await response
         .timeout(_idleTimeout)
         .map((chunk) {
@@ -84,12 +128,11 @@ Future<File> downloadRelease(
           onProgress(received * 100 ~/ release.size);
           return chunk;
         })
-        .pipe(file.openWrite());
-    return file;
+        .pipe(file.openWrite(mode: resumed ? FileMode.append : FileMode.write));
   } on TimeoutException {
-    throw const UpdateException('下载超时，请重试');
+    throw const UpdateException('下载中断，请重试');
   } on IOException {
-    throw const UpdateException('下载失败，请重试');
+    throw const UpdateException('下载中断，请重试');
   } finally {
     client.close(force: true);
   }

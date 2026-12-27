@@ -35,7 +35,7 @@ void main() {
           );
         }
       }
-      return null;
+      return c.method == 'versions' ? {'app': '1', 'core': '2'} : null;
     });
     SharedPreferences.setMockInitialValues({
       if (legacy)

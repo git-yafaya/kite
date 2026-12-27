@@ -23,6 +23,7 @@ import '../core/installed_apps.dart';
 import '../core/release_client.dart';
 import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
+import 'daily.dart';
 import 'flow_log.dart';
 import 'node_store.dart';
 import 'node_tests.dart';
@@ -54,6 +55,8 @@ const _connectOnBootKey = 'connect_on_boot';
 const _connectOnLaunchKey = 'connect_on_launch';
 const _hiddenFromRecentsKey = 'hidden_from_recents';
 const _secretKey = 'clash_secret';
+const _releaseKey = 'latest_release';
+const _releaseCheckedKey = 'release_checked_at';
 
 const Traffic _noTraffic = (up: 0, down: 0);
 
@@ -98,6 +101,10 @@ class AppState extends ChangeNotifier {
     await state._system.setConnectOnBoot(state._connectOnBoot);
     if (state._hiddenFromRecents) {
       await state._system.setHiddenFromRecents(true);
+    }
+    // 一天内不重复检查，重开后沿用上次的结果。已经升级过则不再提示。
+    if (prefs.getString(_releaseKey) case final body?) {
+      state._availableUpdate = parseRelease(body, (await state.versions).app);
     }
     return state;
   }
@@ -169,8 +176,38 @@ class AppState extends ChangeNotifier {
   AppRelease? get availableUpdate => _availableUpdate;
 
   Future<void> checkForUpdate() async {
-    _availableUpdate = await checkRelease((await versions).app);
+    final (:body, :release) = await checkRelease((await versions).app);
+    _availableUpdate = release;
     notifyListeners();
+    await _prefs.setString(_releaseKey, body);
+    await _prefs.setInt(
+      _releaseCheckedKey,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+  }
+
+  bool _refreshingDaily = false;
+
+  /// 打开或回到 Kite 时调用: 每天检查一次新版, 刷新一次订阅.
+  Future<void> refreshDaily() async {
+    if (_refreshingDaily) return;
+    _refreshingDaily = true;
+    try {
+      await Future.wait([
+        _store.refreshDue(),
+        if (dueDaily(_prefs.getInt(_releaseCheckedKey))) _checkQuietly(),
+      ]);
+    } finally {
+      _refreshingDaily = false;
+    }
+  }
+
+  Future<void> _checkQuietly() async {
+    try {
+      await checkForUpdate();
+    } on UpdateException {
+      // 用户没有主动操作，不打扰，下次打开再试。手动检查会显示原因。
+    }
   }
 
   /// 随包附带的历次更新公告 (Markdown).

@@ -173,6 +173,64 @@ void main() {
     expect(state.subscriptions, isEmpty);
   });
 
+  test('订阅满一天才自动刷新，失败时不报错并保留节点，下次再试', () async {
+    var links = 'hy2://a@x.com#one';
+    var status = HttpStatus.ok;
+    var requests = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      requests++;
+      request.response
+        ..statusCode = status
+        ..write(base64.encode(utf8.encode(links)));
+      await request.response.close();
+    });
+    SharedPreferences.setMockInitialValues({
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    var state = await AppState.load();
+    await state.addSubscription(
+      Uri.parse('http://127.0.0.1:${server.port}/sub'),
+    );
+    await state.refreshDaily();
+    expect(requests, 1);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'refreshed_at',
+      jsonEncode({
+        state.subscriptions.single.id: DateTime.now()
+            .subtract(const Duration(days: 1))
+            .millisecondsSinceEpoch,
+      }),
+    );
+    state = await AppState.load();
+    statusSink.success('started');
+    calls.clear();
+    status = HttpStatus.badGateway;
+    await state.refreshDaily();
+    expect(requests, 2);
+    expect(state.nodes.single.name, 'one');
+
+    status = HttpStatus.ok;
+    links = '';
+    await state.refreshDaily();
+    expect(requests, 3);
+    expect(state.nodes.single.name, 'one');
+    expect(starts(), isEmpty);
+
+    links = 'hy2://b@y.com#two';
+    await Future.wait([state.refreshDaily(), state.refreshDaily()]);
+    expect(requests, 4);
+    expect(state.nodes.single.name, 'two');
+    expect(starts(), hasLength(1));
+
+    state = await AppState.load();
+    await state.refreshDaily();
+    expect(requests, 4);
+  });
+
   test('同名订阅换序、插入和删除后，手选项一直指向原节点，移除后回到自动', () async {
     var ports = [443, 8443];
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:kite/ui/about_page.dart';
+import 'package:kite/ui/home_page.dart';
 import 'package:kite/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,7 +38,7 @@ class _Client extends Fake implements HttpClient {
 class _Headers extends Fake implements HttpHeaders {
   @override
   void set(String name, Object value, {bool preserveHeaderCase = false}) {
-    expect(name, HttpHeaders.acceptHeader);
+    expectSync(name, HttpHeaders.acceptHeader);
   }
 }
 
@@ -71,7 +72,8 @@ class _Response extends Fake implements HttpClientResponse {
 
 String _release(String tag) =>
     '{"tag_name":"$tag","body":"- 新版公告",'
-    '"assets":[{"name":"kite-$tag.apk","size":4}]}';
+    '"assets":[{"name":"kite-$tag.apk","size":4,'
+    '"digest":"sha256:c9795f637869f841b490cb3608a669ad05fe47369dc0f93209e83356cd65f835"}]}';
 
 void main() {
   testWidgets('手动检查，失败能重试，只有用户点按才安装新版本', (tester) async {
@@ -155,13 +157,90 @@ void main() {
     addTearDown(apk.deleteSync);
     status.success('started');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    // 核对安装包要真实读文件，轮流让出时间给文件读写和界面。
+    Future<void> settle() async {
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+    }
+
     await tester.tap(find.text('立即更新'));
-    await tester.pump();
+    await settle();
     expect(calls, isEmpty);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pumpAndSettle();
+    await settle();
     expect([for (final call in calls) call.method], ['stop', 'installApk']);
     expect(calls.last.arguments, apk.path);
     expect(find.text('99.0.0'), findsOneWidget);
+  });
+
+  testWidgets('打开时自动检查，一天内不重复，重开后保留结果，升级后不再提示', (tester) async {
+    final github = _GitHub();
+    final old = HttpOverrides.current;
+    HttpOverrides.global = github;
+    addTearDown(() => HttpOverrides.global = old);
+    var installed = '0.1.0';
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (call) async => call.method == 'versions'
+          ? {'app': installed, 'core': '1.14.11'}
+          : null,
+    );
+    SharedPreferences.setMockInitialValues({});
+    Future<AppState> open() async {
+      final state = await AppState.load();
+      addTearDown(state.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: lightTheme,
+          home: HomePage(state: state),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return state;
+    }
+
+    Future<void> comeBack() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    // 失败时不提示，回到 Kite 再试。
+    github.responses.add(Future.value(_Response(503, '')));
+    var state = await open();
+    expect(github.urls, hasLength(1));
+    expect(find.byType(SnackBar), findsNothing);
+    github.responses.add(Future.value(_Response(200, _release('v0.2.0'))));
+    await comeBack();
+    expect(github.urls, hasLength(2));
+    expect(state.availableUpdate!.version, '0.2.0');
+
+    await comeBack();
+    state = await open();
+    expect(github.urls, hasLength(2));
+    expect(state.availableUpdate!.version, '0.2.0');
+
+    installed = '0.2.0';
+    state = await open();
+    expect(state.availableUpdate, isNull);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+      'release_checked_at',
+      DateTime.now().subtract(const Duration(days: 1)).millisecondsSinceEpoch,
+    );
+    github.responses.add(Future.value(_Response(200, _release('v0.3.0'))));
+    await comeBack();
+    expect(state.availableUpdate!.version, '0.3.0');
   });
 }

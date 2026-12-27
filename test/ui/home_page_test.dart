@@ -27,7 +27,8 @@ void main() {
     );
     messenger.setMockMethodCallHandler(
       const MethodChannel('kite/vpn'),
-      (_) async => null,
+      (call) async =>
+          call.method == 'versions' ? {'app': '1', 'core': '2'} : null,
     );
     SharedPreferences.setMockInitialValues({});
     final state = await AppState.load();
@@ -71,6 +72,7 @@ void main() {
       (call) async => switch (call.method) {
         'start' => throw PlatformException(code: 'denied', message: '未授权'),
         'startTest' => throw PlatformException(code: 'x', message: '端口被占用'),
+        'versions' => {'app': '1', 'core': '2'},
         _ => null,
       },
     );

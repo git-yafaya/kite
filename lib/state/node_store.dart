@@ -10,6 +10,7 @@ import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
 import '../config/subscription.dart';
 import '../core/subscription_client.dart';
+import 'daily.dart';
 
 /// 旧数据仍有问题。允许继续编辑，但不能覆盖上次能用的启动配置。
 class ConfigNotApplied implements Exception {
@@ -33,6 +34,8 @@ class NodeStore {
             in jsonDecode(_prefs.getString('subscriptions') ?? '[]') as List)
           Subscription.fromJson(row as Map<String, dynamic>),
       ],
+      _refreshedAt =
+          (jsonDecode(_prefs.getString('refreshed_at') ?? '{}') as Map).cast(),
       selected = _prefs.getString('selected') ?? autoTag;
 
   final SharedPreferences _prefs;
@@ -42,6 +45,9 @@ class NodeStore {
   List<Node> nodes;
   List<Subscription> subscriptions;
   String selected;
+
+  /// 订阅 id -> 上次刷新成功的毫秒时间戳. 只用于自动刷新, 不进备份.
+  final Map<String, int> _refreshedAt;
   final _downloads = <({Uri url, String? id}), Future<int>>{};
   Set<String> get refreshing => {for (final key in _downloads.keys) ?key.id};
 
@@ -81,6 +87,22 @@ class NodeStore {
 
   Future<int> refresh(Subscription source) => _request(source.url, source);
 
+  /// 刷新满一天没更新过的订阅. 下载失败或内容有误时保留原节点, 下次再试.
+  Future<void> refreshDue() => Future.wait([
+    for (final source in subscriptions)
+      if (dueDaily(_refreshedAt[source.id])) _refreshQuietly(source),
+  ]);
+
+  Future<void> _refreshQuietly(Subscription source) async {
+    try {
+      await refresh(source);
+    } on SubscriptionException {
+      // 用户没有主动操作，不打扰。手动刷新会显示原因。
+    } on FormatException {
+      // 同上。
+    }
+  }
+
   // 关闭弹窗不会中断下载。再次导入同一个地址、或刷新同一张卡时共用结果。
   Future<int> _request(Uri url, Subscription? existing) {
     final key = (url: url, id: existing?.id);
@@ -110,6 +132,13 @@ class NodeStore {
         revision,
         add: existing == null ? source : null,
       ),
+    );
+    _refreshedAt[source.id] = DateTime.now().millisecondsSinceEpoch;
+    await _prefs.setString(
+      'refreshed_at',
+      jsonEncode({
+        for (final source in subscriptions) source.id: ?_refreshedAt[source.id],
+      }),
     );
     return result.skipped;
   }

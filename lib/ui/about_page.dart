@@ -95,9 +95,11 @@ class _UpdateRowState extends State<_UpdateRow> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: widget.state.updateProgress,
-    builder: (context, progress, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    // 停在这一页时，自动检查也可能查到新版。
+    listenable: Listenable.merge([widget.state, widget.state.updateProgress]),
+    builder: (context, _) {
+      final progress = widget.state.updateProgress.value;
       final release = widget.state.availableUpdate;
       final result = progress == null
           ? _message ?? release?.version ?? ''

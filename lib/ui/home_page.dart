@@ -63,18 +63,28 @@ class _TabsState extends State<_Tabs> {
 
   final _pages = PageController();
   int _tab = 0;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) =>
-          showVpnError(ScaffoldMessenger.of(context), widget.state.launched()),
-    );
+    // 连接后 Kite 常驻后台，只在启动时检查会一连几天不更新。
+    _lifecycle = AppLifecycleListener(onResume: _refreshDaily);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _launch());
   }
+
+  Future<void> _launch() async {
+    await showVpnError(ScaffoldMessenger.of(context), widget.state.launched());
+    // 等自动连接有了结果再下载，需要代理才能访问的地址也能用上。
+    if (mounted) await _refreshDaily();
+  }
+
+  Future<void> _refreshDaily() =>
+      showVpnError(ScaffoldMessenger.of(context), widget.state.refreshDaily());
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _pages.dispose();
     super.dispose();
   }
