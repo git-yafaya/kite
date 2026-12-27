@@ -38,7 +38,7 @@ internal class VpnNotification(private val service: Service, private val stopInt
     fun close() = service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
 
     private fun build(title: String, text: String): Notification {
-        val open = PendingIntent.getActivity(service, 0, Intent(service, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(service, 0, MainActivity.launchIntent(service), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(service, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_tile)
