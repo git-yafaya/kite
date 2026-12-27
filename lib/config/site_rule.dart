@@ -36,17 +36,20 @@ class SiteRule {
 }
 
 final _domain = RegExp(r'^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.[a-z][a-z0-9-]*$');
-final _ipRange = RegExp(r'^[0-9a-fA-F.:]+/\d+$');
+final _ipRange = RegExp(r'^([^/]+)/\d+$');
 
 /// 粘贴整条链接时只取域名或 IP. 认不出来, 或者是 IP 段时抛 FormatException.
 String parseSite(String text) {
   final trimmed = text.trim();
-  final host = isIp(trimmed)
-      ? trimmed
-      : Uri.tryParse(trimmed.contains('://') ? trimmed : 'http://$trimmed')
-            ?.host;
+  if (isIp(trimmed)) return trimmed;
+  // 查询参数也可能带有完整链接，只看外层网址是否已经指定了主机。
+  final uri = Uri.tryParse(trimmed);
+  final host = uri != null && uri.hasAuthority
+      ? uri.host
+      : Uri.tryParse('//$trimmed')?.host;
+  final prefix = _ipRange.firstMatch(trimmed)?.group(1);
   if (host == null ||
-      _ipRange.hasMatch(trimmed) ||
+      prefix != null && isIp(prefix) ||
       !isIp(host) && !_domain.hasMatch(host)) {
     throw const FormatException('请填写网址或 IP，如 example.com');
   }

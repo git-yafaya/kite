@@ -22,7 +22,11 @@ void main() {
       (' Example.com ', 'example.com'),
       ('https://www.example.com:8443/a?b=c', 'www.example.com'),
       ('example.com/path', 'example.com'),
+      ('abc.de/2026', 'abc.de'),
+      ('example.com/path?next=https://cdn.example.org', 'example.com'),
+      ('//example.com/path', 'example.com'),
       ('192.0.2.7', '192.0.2.7'),
+      ('192.0.2.7:8080/12', '192.0.2.7'),
       ('http://192.0.2.7:80/x', '192.0.2.7'),
       ('2001:db8::1', '2001:db8::1'),
       ('http://[2001:db8::1]/', '2001:db8::1'),
@@ -39,6 +43,7 @@ void main() {
       'a b.com',
       '1.2.3',
       '10.0.0.0/8',
+      '2001:db8::/32',
     ]) {
       expect(() => parseSite(text), throwsFormatException, reason: text);
     }
