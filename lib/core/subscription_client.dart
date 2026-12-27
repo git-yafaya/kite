@@ -5,7 +5,19 @@ import 'dart:io';
 
 const _timeout = Duration(seconds: 20);
 
+// 旧版把混贴的内容一起转义进了 Uri。换行、制表符直接拒绝，空格后要有另一条链接
+// 或 JSON 对象、对象数组的开头才拦截，避免误伤普通路径里的 %20。
+final _mixedSubscription = RegExp(
+  r'%0[9A-D]|%E2%80%A[89]|'
+  r'(?:%20|%C2%A0|%E2%80%8[0-9A]|%E3%80%80)'
+  r'(?:[a-z][a-z0-9+.-]*://|(?:%5B(?:%20)*)?%7B)',
+  caseSensitive: false,
+);
+
 Future<String> fetchSubscription(Uri url) async {
+  if (_mixedSubscription.hasMatch(url.toString())) {
+    throw const SubscriptionException('订阅地址中混入了其他内容，请先单独添加正确地址，再删除这条订阅');
+  }
   final client = HttpClient()..autoUncompress = false;
   try {
     return await _download(client, url).timeout(_timeout);

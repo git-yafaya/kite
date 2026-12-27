@@ -254,13 +254,21 @@ void main() {
     );
   });
 
+  Future<HttpServer> subscriptionServer() async {
+    final old = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = old);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    return server;
+  }
+
   test('恢复后可重新导入同一地址，旧下载晚到不会覆盖新节点', () async {
     final empty = await load({});
     await empty.exportBackup();
     final s = await load({});
     final reply = Completer<void>(), request = Completer<void>();
-    final server = await HttpServer.bind('127.0.0.1', 0);
-    addTearDown(() => server.close(force: true));
+    final server = await subscriptionServer();
     server.listen((r) async {
       final first = !request.isCompleted;
       if (first) {
@@ -273,9 +281,6 @@ void main() {
       );
       await r.response.close();
     });
-    final old = HttpOverrides.current;
-    HttpOverrides.global = null;
-    addTearDown(() => HttpOverrides.global = old);
     final url = Uri.parse('http://127.0.0.1:${server.port}/sub');
     final adding = s.addSubscription(url);
     await request.future;
@@ -287,6 +292,45 @@ void main() {
     await expectLater(adding, throwsA(isA<SubscriptionException>()));
     expect(s.subscriptions.single.url, url);
     expect(s.nodes.single.name, 'new');
+  });
+
+  test('旧版混贴地址随备份保留，恢复与刷新均不向原服务器传出第二条链接', () async {
+    final server = await subscriptionServer();
+    var requests = 0;
+    server.listen((request) async {
+      requests++;
+      request.response.write(
+        base64.encode(utf8.encode('hy2://demo@new.example')),
+      );
+      await request.response.close();
+    });
+    final address = 'http://127.0.0.1:${server.port}/sub';
+    final joined = Uri.parse('$address\nhy2://fixture@other.example');
+    final original = await load({
+      ...source(),
+      'subscriptions': jsonEncode([
+        {'id': 'sub', 'url': joined.toString()},
+      ]),
+    });
+    expect(await original.exportBackup(), isTrue);
+    final target = await load({});
+    await target.restoreBackup((await target.pickBackup())!);
+    final stored = target.subscriptions.single;
+    expect(stored.url, joined);
+    calls.clear();
+    await expectLater(
+      target.refreshSubscription(stored),
+      throwsA(isA<SubscriptionException>()),
+    );
+    expect(requests, 0);
+    expect(calls, isEmpty);
+    expect(target.refreshing, isEmpty);
+    expect(target.selected, 'one');
+    expect(target.nodes.single.outbound['server'], 'node.example');
+    await target.removeSubscription(stored.id);
+    await target.addSubscription(Uri.parse(address));
+    expect(requests, 1);
+    expect(target.nodes.single.outbound['server'], 'new.example');
   });
 
   test('旧版同一地址的不同订阅可导出恢复，保留各自的节点和选中项', () async {

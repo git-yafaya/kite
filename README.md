@@ -21,7 +21,7 @@
 需要 Android 12 或更高版本，64 位 ARM 设备。
 
 1. 从 [Releases](https://github.com/git-yafaya/kite/releases/latest) 下载 APK 并安装。
-2. 打开「配置」，点击右上角的加号，粘贴订阅地址、`hysteria2://` 或 `vless://` 分享链接，或 sing-box JSON。
+2. 打开「配置」，点击右上角的加号。订阅地址每次单独粘贴一个。也可以粘贴 `hysteria2://` 或 `vless://` 分享链接（每行一条），或导入 sing-box JSON。
 3. 回到「首页」，点击「未连接」，首次使用时允许建立 VPN 连接。
 
 ## 本地调试

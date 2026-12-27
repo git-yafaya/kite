@@ -21,7 +21,7 @@ See the [release notes](NOTICE.md) for features and [PLAN.md](PLAN.md) for the d
 Requires Android 12 or later on a 64-bit ARM device.
 
 1. Download the APK from [Releases](https://github.com/git-yafaya/kite/releases/latest) and install it.
-2. Open 配置 (Nodes), tap the plus button at the top right, and paste a subscription URL, a `hysteria2://` or `vless://` link, or sing-box JSON.
+2. Open 配置 (Nodes) and tap the plus button at the top right. Paste one subscription URL at a time. You can also paste `hysteria2://` or `vless://` links, one per line, or import sing-box JSON.
 3. Go back to 首页 (Home), tap 未连接 (Not connected), and allow the VPN connection the first time.
 
 ## Local development

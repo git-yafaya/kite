@@ -81,4 +81,34 @@ void main() {
       expect(parseSubscriptionUrl(text), isNull, reason: text);
     }
   });
+
+  test('订阅地址只允许首尾留白，不能把另一条链接并进地址', () {
+    const url = 'https://sub.example/path%20name?group=team%20one';
+    expect(parseSubscriptionUrl(' \t$url\r\n'), Uri.parse(url));
+    for (final separator in ['\n', '\r\n', ' ', '\t', '\u3000']) {
+      for (final other in [
+        'https://another.example/feed',
+        'hy2://fixture@node.example',
+        'vless://demo@node.example?security=tls&type=ws',
+        '{"type":"hysteria2","password":"demo"}',
+      ]) {
+        expect(
+          () => parseSubscriptionUrl('$url$separator$other'),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              '提示',
+              '订阅地址请单独粘贴，一次一个',
+            ),
+          ),
+        );
+        expect(parseSubscriptionUrl('hy2://demo@a.example\n$other'), isNull);
+      }
+    }
+    expect(parseSubscriptionUrl('{"outbounds": []}'), isNull);
+    expect(
+      () => parseSubscriptionUrl('HTTP://sub.example\n$url'),
+      throwsFormatException,
+    );
+  });
 }

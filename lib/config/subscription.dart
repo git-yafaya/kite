@@ -24,13 +24,17 @@ class Subscription {
   Map<String, dynamic> toJson() => {'id': id, 'url': '$url'};
 }
 
-/// 不是单个 http(s) 地址时返回 null.
+final _httpPrefix = RegExp(r'^https?://', caseSensitive: false);
+
+/// 节点链接和 JSON 交给其他入口。先看原文，避免 Uri 把换行后的另一条链接编进订阅地址。
 Uri? parseSubscriptionUrl(String text) {
-  final url = Uri.tryParse(text.trim());
-  if (url == null || !url.isScheme('http') && !url.isScheme('https')) {
-    return null;
+  final raw = text.trim();
+  if (!_httpPrefix.hasMatch(raw)) return null;
+  if (raw.contains(RegExp(r'\s'))) {
+    throw const FormatException('订阅地址请单独粘贴，一次一个');
   }
-  return url.host.isEmpty ? null : url;
+  final url = Uri.tryParse(raw);
+  return url == null || url.host.isEmpty ? null : url;
 }
 
 // Uri 接受负数或超过 65535 的端口。仍将这类输入识别为订阅，下载前给出端口错误。
