@@ -151,6 +151,26 @@ void main() {
   });
 
   group('粘贴内容', () {
+    test('原始出站和编辑内容不把用户信息带入服务器或报错', () {
+      for (final type in ['hysteria2', 'vless']) {
+        final json =
+            '{"type":"$type","tag":"fixture@","server":"fixture@",'
+            '"server_port":443}';
+        for (final parse in [parseNodes, parseOutbound]) {
+          expect(
+            () => parse(json),
+            throwsA(
+              isA<FormatException>().having(
+                (e) => e.message,
+                '地址错误',
+                allOf(contains('服务器地址'), isNot(contains('fixture'))),
+              ),
+            ),
+          );
+        }
+      }
+    });
+
     test('原始出站必须提供服务器和端口，跳跃范围单独生效', () {
       for (final input in [
         '{"type":"vless","server_port":443}',

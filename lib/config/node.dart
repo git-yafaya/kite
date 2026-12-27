@@ -7,7 +7,7 @@ class Node {
     required String name,
     required this.outbound,
     this.subscriptionId,
-  }) : name = name.trim().isEmpty ? _defaultName(outbound) : name;
+  }) : _name = name.trim().isEmpty ? _defaultName(outbound) : name;
 
   Node.create({required String name, required Map<String, dynamic> outbound})
     : this(id: randomId(), name: name, outbound: outbound);
@@ -30,7 +30,12 @@ class Node {
 
   /// 同时用作 sing-box 出站的 tag, 因此节点可以重名, 改名也不影响内核记住的选择.
   final String id;
-  final String name;
+  final String _name;
+
+  // 旧版可能把残缺链接中的用户信息同时存成主机名和默认名称。保留原数据供修复。
+  String get name => _name == outbound['server'] && hasServerUserInfo(outbound)
+      ? outbound['type'] as String
+      : _name;
 
   /// 不含 tag 的出站配置.
   final Map<String, dynamic> outbound;
@@ -40,10 +45,18 @@ class Node {
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'name': name,
+    'name': _name,
     'outbound': outbound,
     'subscription': ?subscriptionId,
   };
+}
+
+bool hasServerUserInfo(Map<String, dynamic> outbound) {
+  final type = outbound['type'];
+  final server = outbound['server'];
+  return (type == 'hysteria2' || type == 'vless') &&
+      server is String &&
+      server.contains('@');
 }
 
 String randomId() {

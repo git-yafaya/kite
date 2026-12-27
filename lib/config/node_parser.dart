@@ -47,6 +47,9 @@ Map<String, dynamic> checkedOutbound(Object? entry) {
 
 /// 原始 JSON 和本机旧节点都按实际保存的字段校验。内核接受缺失端口，却会拨号到 0。
 void checkNodeFields(Map<String, dynamic> outbound) {
+  if (hasServerUserInfo(outbound)) {
+    throw const FormatException('服务器地址不能包含 @，请检查节点链接');
+  }
   final port = outbound['server_port'];
   switch (outbound['type']) {
     case 'hysteria2':
@@ -87,7 +90,13 @@ List<Node> _parseJson(String text) {
     try {
       nodes.add(Node.create(name: name, outbound: checkedOutbound(entry)));
     } on FormatException catch (error) {
-      final label = name.trim().isEmpty ? '第 ${index + 1} 个出站' : '节点「$name」';
+      final unsafe =
+          entry is Map<String, dynamic> &&
+          name == entry['server'] &&
+          hasServerUserInfo(entry);
+      final label = name.trim().isEmpty || unsafe
+          ? '第 ${index + 1} 个出站'
+          : '节点「$name」';
       throw FormatException('$label：${error.message}');
     }
   }

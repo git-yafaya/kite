@@ -343,6 +343,58 @@ void main() {
     expect(reloaded.nodes.single.id, old.id);
   });
 
+  test('旧节点误把凭据当作地址时不启动或测速，删后仍手选好节点', () async {
+    final saved = jsonEncode([
+      for (final (id, name, server) in [
+        ('good', 'JP@东京', 'node.example'),
+        ('bad', 'fixture@', 'fixture@'),
+        ('named', '旧节点', 'part@node.example'),
+      ])
+        {
+          'id': id,
+          'name': name,
+          'outbound': {
+            'type': 'hysteria2',
+            'server': server,
+            'server_port': 443,
+            'tls': {'enabled': true},
+          },
+        },
+    ]);
+    SharedPreferences.setMockInitialValues({
+      'nodes': saved,
+      'selected': 'good',
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.nodes.map((n) => n.name), ['JP@东京', 'hysteria2', '旧节点']);
+    Matcher rejected(String name) => throwsA(
+      isA<ConfigNotApplied>().having(
+        (e) => e.reason,
+        '指出坏节点，不回显错误地址',
+        allOf(contains(name), contains('服务器地址'), isNot(contains('fixture'))),
+      ),
+    );
+    for (final use in [
+      state.connect,
+      state.testDelays,
+      state.testExits,
+      state.exportBackup,
+    ]) {
+      await expectLater(use(), rejected('hysteria2'));
+    }
+    expect((await SharedPreferences.getInstance()).getString('nodes'), saved);
+    await expectLater(state.removeNode('bad'), rejected('旧节点'));
+    expect(calls, isEmpty);
+    await state.removeNode('named');
+    expect(state.selected, 'good');
+    expect(calls.single.method, 'saveConfig');
+    expect(launchJson(calls.single), isNot(contains('part@')));
+    await state.connect();
+    expect(calls.last.method, 'start');
+    expect(launchConfig(calls.last)['outbounds'][0]['default'], 'good');
+  });
+
   test('旧的缺端口节点指出名称，修复或删除后可以连接', () async {
     SharedPreferences.setMockInitialValues({
       'nodes': jsonEncode([
