@@ -11,12 +11,15 @@ import '../core/clash_api.dart';
 import '../core/exit_ip.dart';
 import '../core/vpn_channel.dart';
 
+typedef TestConfig = ({List<Node> nodes, bool connected});
+
 class NodeTests {
-  NodeTests(this._api, this._vpn, this._changed);
+  NodeTests(this._api, this._vpn, this._changed, this._prepare);
 
   final ClashApi _api;
   final VpnChannel _vpn;
   final void Function() _changed;
+  final Future<TestConfig> Function() _prepare;
 
   final delays = <String, int?>{};
   final exits = <String, ExitIp?>{};
@@ -33,31 +36,41 @@ class NodeTests {
     }
   }
 
-  Future<void> testDelays(List<Node> nodes, bool connected) =>
-      _test(nodes, connected, delays, (value) => testing = value, _api.delay);
+  Future<void> testDelays() async {
+    if (testing) return;
+    await _test(delays, (value) => testing = value, _api.delay);
+  }
 
-  Future<void> testExits(List<Node> nodes, bool connected) => _test(
-    nodes,
-    connected,
-    exits,
-    (value) => testingExits = value,
-    (id) =>
-        fetchExitIp(proxyPort: exitProxyPort, user: id, password: _api.secret),
-  );
+  Future<void> testExits() async {
+    if (testingExits) return;
+    await _test(
+      exits,
+      (value) => testingExits = value,
+      (id) => fetchExitIp(
+        proxyPort: exitProxyPort,
+        user: id,
+        password: _api.secret,
+      ),
+    );
+  }
 
   Future<void> _test<T>(
-    List<Node> nodes,
-    bool connected,
     Map<String, T?> results,
     void Function(bool) setRunning,
     Future<T?> Function(String) probe,
   ) async {
     final revision = _revision;
     setRunning(true);
-    results.clear();
     _changed();
     _Session? session;
     try {
+      // 首次校验也属于本次测速。等待时若已换节点或启停 VPN，就不再开临时内核。
+      final (:nodes, :connected) = await _prepare();
+      if (revision != _revision || nodes.isEmpty) return;
+      if (results.isNotEmpty) {
+        results.clear();
+        _changed();
+      }
       if (!connected) {
         final active = _session;
         if (active != null && active.revision != revision) {

@@ -155,18 +155,21 @@ class NodeStore {
     );
   }
 
-  // 下载可并行。校验期间另一份订阅可能已返回，下一次编辑要基于最新列表。
-  Future<void> _edit(Future<bool> Function() write) async {
+  // 首次校验与节点修改按顺序进行，两个测速请求不会同时检查同一份旧配置。
+  Future<T> _inOrder<T>(Future<T> Function() action) async {
     final previous = _editing;
     final done = Completer<void>();
     _editing = done.future;
     try {
       await previous;
-      if (!await write()) return;
+      return await action();
     } finally {
       done.complete();
     }
-    await _apply();
+  }
+
+  Future<void> _edit(Future<bool> Function() write) async {
+    if (await _inOrder(write)) await _apply();
   }
 
   /// 一次性替换已校验的备份，复用编辑队列，避免旧下载覆盖刚恢复的节点。
@@ -223,8 +226,7 @@ class NodeStore {
     return true;
   }
 
-  Future<void> ensureApplicable() async {
-    await _editing;
+  Future<void> ensureApplicable() => _inOrder(() async {
     // 从本机加载的旧数据，首次实际使用时检查。
     if (!_checked && nodes.isNotEmpty) {
       try {
@@ -235,5 +237,5 @@ class NodeStore {
       _checked = true;
     }
     if (_problem case final reason?) throw ConfigNotApplied(reason);
-  }
+  });
 }

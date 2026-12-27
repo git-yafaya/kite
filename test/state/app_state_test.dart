@@ -985,16 +985,98 @@ void main() {
   });
 
   /// 假 clash_api, 每次测延迟都等 [gate] 完成才回应.
-  Future<void> serveDelays(Future<void> gate) async {
+  Future<List<String>> serveDelays(Future<void> gate) async {
     final server = await localApi();
+    final requests = <String>[];
     server.listen((request) async {
       if (request.uri.path.endsWith('/delay')) {
+        requests.add(request.uri.path);
         await gate;
         request.response.write('{"delay":42}');
       }
       await request.response.close();
     });
+    return requests;
   }
+
+  group('冷启动后第一次测速', () {
+    late AppState state;
+    late Completer<void> check;
+    late List<String> requests;
+
+    setUp(() async {
+      requests = await serveDelays(Future.value());
+      SharedPreferences.setMockInitialValues({
+        'nodes': jsonEncode([
+          Node(
+            id: 'n',
+            name: 'A',
+            outbound: const Hysteria2Fields(server: 'node.example').applyTo({}),
+          ),
+        ]),
+      });
+      check = Completer<void>();
+      messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+        call,
+      ) async {
+        calls.add(call);
+        if (call.method == 'checkConfig') await check.future;
+        return null;
+      });
+      state = await AppState.load();
+      addTearDown(state.dispose);
+    });
+
+    test('冷启动时不重复测速，两类测试共用一次校验和一个临时内核', () async {
+      final delays = state.testDelays();
+      final repeated = state.testDelays();
+      final exits = state.testExits();
+      await pumpEventQueue();
+      final busy = state.testing && state.testingExits;
+      check.complete();
+      await Future.wait([delays, repeated, exits]);
+      expect(busy, isTrue);
+      expect(requests, ['/proxies/n/delay']);
+      expect(calls.map((c) => c.method), [
+        'checkConfig',
+        'startTest',
+        'stopTest',
+      ]);
+      expect(state.delays, {'n': 42});
+      expect(state.exits, {'n': null});
+      expect(state.testing || state.testingExits, isFalse);
+    });
+
+    test('校验期间 VPN 已开始连接，旧请求不能再启动临时内核', () async {
+      final delays = state.testDelays();
+      await pumpEventQueue();
+      statusSink.success('starting');
+      await pumpEventQueue();
+      check.complete();
+      await delays;
+      expect(calls.map((c) => c.method), ['checkConfig']);
+      expect(state.delays, isEmpty);
+      expect(state.testing, isFalse);
+    });
+
+    test('校验失败也结束测速并传出原错误', () async {
+      final exits = state.testExits();
+      await pumpEventQueue();
+      check.completeError(
+        PlatformException(code: 'INVALID_CONFIG', message: 'TLS required'),
+      );
+      await expectLater(exits, throwsA(isA<ConfigNotApplied>()));
+      expect(state.testingExits, isFalse);
+      expect(calls.map((c) => c.method), ['checkConfig']);
+    });
+
+    test('剩余节点为零时不启动空的测速内核', () async {
+      await state.removeNode('n');
+      await state.testDelays();
+      expect(calls.map((c) => c.method), ['clearConfig']);
+      expect(state.testing, isFalse);
+    });
+  });
 
   test('未连接时同时测延迟和出口, 共用一个测试内核, 都测完才关, 连接后结果保留', () async {
     final gate = Completer<void>();

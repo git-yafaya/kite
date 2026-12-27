@@ -124,7 +124,7 @@ class AppState extends ChangeNotifier {
   final ValueNotifier<Appearance> _appearance;
   late final _controller = VpnController(_vpn, _api, _launchConfig);
 
-  late final _tests = NodeTests(_api, _vpn, notifyListeners);
+  late final _tests = NodeTests(_api, _vpn, notifyListeners, _prepareTest);
   final _traffic = ValueNotifier<({List<Traffic> history, Traffic total})>((
     history: const [],
     total: _noTraffic,
@@ -420,21 +420,21 @@ class AppState extends ChangeNotifier {
       _store.refresh(source);
   Future<void> removeSubscription(String id) => _store.removeSubscription(id);
 
-  Future<void> testDelays() async {
+  Future<TestConfig> _prepareTest() async {
+    await _controller.statusKnown;
     await _store.ensureApplicable();
-    await _tests.testDelays(nodes, status == VpnStatus.started);
+    return (nodes: nodes, connected: status == VpnStatus.started);
   }
 
-  Future<void> testExits() async {
-    await _store.ensureApplicable();
-    await _tests.testExits(nodes, status == VpnStatus.started);
-  }
+  Future<void> testDelays() => _tests.testDelays();
+  Future<void> testExits() => _tests.testExits();
 
   void _onEvent(VpnEvent event) {
     switch (event) {
       case VpnStatus status:
+        // 冷启动的首个 stopped 只是确认当前状态，不能取消正在准备的测速。
+        if (status != _controller.status) _tests.invalidate();
         _controller.onStatus(status);
-        _tests.invalidate();
         if (status != VpnStatus.started) {
           _autoPick = null;
           _traffic.value = (
