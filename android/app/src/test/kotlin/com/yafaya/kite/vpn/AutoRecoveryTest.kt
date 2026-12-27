@@ -99,6 +99,19 @@ class AutoRecoveryTest {
         assertFalse(recovery.needsProbe(20_000, 0))
     }
 
+    @Test fun blockedLookupsMixedWithDirectBrowsingDoNotProbe() {
+        recovery.watch("A")
+        // 每两秒访问一个直连网址，随后还有一次被拦截、没有后续连接的广告查询。
+        for (now in 0L until 60_000L step 2_000) {
+            recovery.onDns(now)
+            recovery.onDns(now + 2)
+            recovery.onConnect("direct", now + 100)
+            recovery.onDns(now + 360)
+            assertFalse(recovery.needsProbe(now + 500, 0))
+            assertFalse(recovery.needsProbe(now + 1_500, 0))
+        }
+    }
+
     private fun sustainedStall(seconds: Long) = buildList {
         recovery.watch("A")
         for (i in 0L..seconds) {
