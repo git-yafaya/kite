@@ -1000,11 +1000,10 @@ void main() {
   }
 
   group('冷启动后第一次测速', () {
-    late AppState state;
     late Completer<void> check;
     late List<String> requests;
 
-    setUp(() async {
+    Future<AppState> loadCold() async {
       requests = await serveDelays(Future.value());
       SharedPreferences.setMockInitialValues({
         'nodes': jsonEncode([
@@ -1023,11 +1022,13 @@ void main() {
         if (call.method == 'checkConfig') await check.future;
         return null;
       });
-      state = await AppState.load();
+      final state = await AppState.load();
       addTearDown(state.dispose);
-    });
+      return state;
+    }
 
     test('冷启动时不重复测速，两类测试共用一次校验和一个临时内核', () async {
+      final state = await loadCold();
       final delays = state.testDelays();
       final repeated = state.testDelays();
       final exits = state.testExits();
@@ -1047,7 +1048,26 @@ void main() {
       expect(state.testing || state.testingExits, isFalse);
     });
 
+    test('打开时 VPN 已连接，首条状态晚到也能使用正在运行的内核测速', () async {
+      messenger.setMockStreamHandler(
+        const EventChannel('kite/vpn/status'),
+        MockStreamHandler.inline(onListen: (_, sink) => statusSink = sink),
+      );
+      final state = await loadCold();
+      final delays = state.testDelays();
+      await pumpEventQueue();
+      expect(calls, isEmpty);
+      statusSink.success('started');
+      check.complete();
+      await delays;
+      expect(calls.map((c) => c.method), ['checkConfig']);
+      expect(requests, ['/proxies/n/delay']);
+      expect(state.delays, {'n': 42});
+      expect(state.testing, isFalse);
+    });
+
     test('校验期间 VPN 已开始连接，旧请求不能再启动临时内核', () async {
+      final state = await loadCold();
       final delays = state.testDelays();
       await pumpEventQueue();
       statusSink.success('starting');
@@ -1060,6 +1080,7 @@ void main() {
     });
 
     test('校验失败也结束测速并传出原错误', () async {
+      final state = await loadCold();
       final exits = state.testExits();
       await pumpEventQueue();
       check.completeError(
@@ -1071,6 +1092,7 @@ void main() {
     });
 
     test('剩余节点为零时不启动空的测速内核', () async {
+      final state = await loadCold();
       await state.removeNode('n');
       await state.testDelays();
       expect(calls.map((c) => c.method), ['clearConfig']);

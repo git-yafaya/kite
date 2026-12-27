@@ -26,7 +26,9 @@ class VpnController {
   Future<void> get statusKnown => _initial.future;
   Completer<void>? _transition;
 
-  void onStatus(VpnStatus value) {
+  /// 首次收到已连接或未连接只是确认初值。正在启停或已知状态发生改变时返回 true。
+  bool onStatus(VpnStatus value) {
+    final changed = _initial.isCompleted && status != value;
     status = value;
     if (!_initial.isCompleted) _initial.complete();
     if (value == VpnStatus.starting || value == VpnStatus.stopping) {
@@ -35,6 +37,7 @@ class VpnController {
       _transition?.complete();
       _transition = null;
     }
+    return changed || _transition != null;
   }
 
   final _changes = <VpnChange>{};

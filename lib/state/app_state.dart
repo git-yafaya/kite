@@ -432,9 +432,7 @@ class AppState extends ChangeNotifier {
   void _onEvent(VpnEvent event) {
     switch (event) {
       case VpnStatus status:
-        // 冷启动的首个 stopped 只是确认当前状态，不能取消正在准备的测速。
-        if (status != _controller.status) _tests.invalidate();
-        _controller.onStatus(status);
+        if (_controller.onStatus(status)) _tests.invalidate();
         if (status != VpnStatus.started) {
           _autoPick = null;
           _traffic.value = (
