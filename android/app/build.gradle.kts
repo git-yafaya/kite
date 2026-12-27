@@ -26,6 +26,11 @@ android {
 
     defaultConfig {
         applicationId = "com.yafaya.kite"
+        // libbox 仅编译 arm64。Flutter 默认还会打入其他架构的插件库。
+        ndk {
+            abiFilters.clear()
+            abiFilters.add("arm64-v8a")
+        }
         // 默认网络监听用到 registerBestMatchingNetworkCallback (Android 12)
         minSdk = 31
         targetSdk = flutter.targetSdkVersion
