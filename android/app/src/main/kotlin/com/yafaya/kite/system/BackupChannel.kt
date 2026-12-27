@@ -4,6 +4,7 @@ package com.yafaya.kite.system
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.widget.Toast
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -17,6 +18,16 @@ import kotlin.concurrent.thread
 
 internal const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 internal class BackupTooLarge : IOException()
+
+private const val REQUEST_SAVE = 0x4b42
+private const val REQUEST_PICK = 0x4b43
+
+/** 选文件期间进程被回收时，待写内容和 Dart 请求都已丢失，只能请用户重做。取消时不用提示。 */
+internal fun interruptedMessage(requestCode: Int, resultCode: Int): String? = when {
+    resultCode != Activity.RESULT_OK -> null
+    requestCode == REQUEST_SAVE -> "导出未完成，请重新导出"
+    else -> "恢复未完成，请重新选择备份"
+}
 
 /** 网盘返回的流不一定预先知道长度，读取时就限制总字节数。 */
 internal fun readBackupBytes(input: InputStream): ByteArray {
@@ -32,10 +43,6 @@ internal fun readBackupBytes(input: InputStream): ByteArray {
 
 class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
     PluginRegistry.ActivityResultListener {
-    private companion object {
-        const val REQUEST_DOCUMENT = 0x4b42
-    }
-
     private class Pending(val result: MethodChannel.Result, val bytes: ByteArray?)
 
     private lateinit var channel: MethodChannel
@@ -81,7 +88,7 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
         intent.type = if (bytes == null) "*/*" else "application/json"
         pending = Pending(result, bytes)
         try {
-            binding!!.activity.startActivityForResult(intent, REQUEST_DOCUMENT)
+            binding!!.activity.startActivityForResult(intent, if (bytes == null) REQUEST_PICK else REQUEST_SAVE)
         } catch (_: ActivityNotFoundException) {
             pending = null
             result.error("NO_PICKER", "系统没有可用的文件选择器", null)
@@ -89,8 +96,12 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != REQUEST_DOCUMENT) return false
-        val task = pending ?: return false
+        if (requestCode != REQUEST_SAVE && requestCode != REQUEST_PICK) return false
+        val task = pending
+        if (task == null) {
+            interruptedMessage(requestCode, resultCode)?.let { Toast.makeText(binding!!.activity, it, Toast.LENGTH_LONG).show() }
+            return true
+        }
         pending = null
         val bytes = task.bytes
         if (resultCode != Activity.RESULT_OK) {
