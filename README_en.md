@@ -31,6 +31,7 @@ Use Flutter, JDK 17 and the Android SDK. The [libbox build script](scripts/build
 ```sh
 flutter pub get
 flutter test --no-pub
+bash test/scripts/update_rule_sets_test.sh
 flutter build apk --debug --no-pub --target-platform android-arm64
 (cd android && ./gradlew -Ptarget-platform=android-arm64 :app:testDebugUnitTest)
 ```
