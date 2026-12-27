@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
+import android.os.Bundle
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -17,10 +18,11 @@ import io.flutter.plugin.common.PluginRegistry
 import io.nekohasekai.libbox.Libbox
 
 class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler, EventChannel.StreamHandler,
-    PluginRegistry.ActivityResultListener {
+    PluginRegistry.ActivityResultListener, ActivityPluginBinding.OnSaveInstanceStateListener {
     private companion object {
         const val REQUEST_VPN_PERMISSION = 0x4b49
         const val REQUEST_NOTIFICATION_PERMISSION = 0x4b4a
+        const val WAITING_FOR_PERMISSION = "kite.vpn.waitingForPermission"
     }
 
     private lateinit var methodChannel: MethodChannel
@@ -34,6 +36,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
 
     // 等待用户授权时暂存的启动请求
     private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
+    private var waitingForPermission = false
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         methodChannel = MethodChannel(engine.binaryMessenger, "kite/vpn").apply { setMethodCallHandler(this@VpnChannel) }
@@ -60,7 +63,11 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                     launch(activity, call, result)
                 } else {
                     pendingStart = call to result
-                    activity.startActivityForResult(permission, REQUEST_VPN_PERMISSION)
+                    // 进程重建后，自动连接复用任务中原有的系统确认框。
+                    if (!waitingForPermission) {
+                        waitingForPermission = true
+                        activity.startActivityForResult(permission, REQUEST_VPN_PERMISSION)
+                    }
                 }
             }
             "saveConfig" -> {
@@ -119,7 +126,9 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
         if (requestCode != REQUEST_VPN_PERMISSION) return false
-        val (call, result) = pendingStart!!
+        waitingForPermission = false
+        // 系统可能把结果交给新进程。旧的 Dart 请求已丢失时，不启动旧配置。
+        val (call, result) = pendingStart ?: return true
         pendingStart = null
         if (resultCode == Activity.RESULT_OK) {
             launch(binding!!.activity, call, result)
@@ -190,11 +199,21 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         binding.activity.upgradeSavedConfig()
         this.binding = binding
         binding.addActivityResultListener(this)
+        binding.addOnSaveStateListener(this)
     }
 
     override fun onDetachedFromActivity() {
         binding?.removeActivityResultListener(this)
+        binding?.removeOnSaveStateListener(this)
         binding = null
+    }
+
+    override fun onSaveInstanceState(bundle: Bundle) {
+        bundle.putBoolean(WAITING_FOR_PERMISSION, waitingForPermission)
+    }
+
+    override fun onRestoreInstanceState(bundle: Bundle?) {
+        waitingForPermission = bundle?.getBoolean(WAITING_FOR_PERMISSION) == true
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) = onAttachedToActivity(binding)
