@@ -64,11 +64,11 @@ void main() {
     return state;
   }
 
-  testWidgets('搜索并勾选应用, 返回后生效, 已卸载的从名单去掉', (tester) async {
+  testWidgets('搜索并勾选应用, 返回后生效, 没有安装的留在名单里', (tester) async {
     final state = await openSettings(
       tester,
       scope: 'include',
-      selected: ['org.chat', 'org.removed'],
+      selected: ['org.chat', 'org.later'],
     );
     expect(find.text('仅 2 个'), findsOneWidget);
 
@@ -86,13 +86,42 @@ void main() {
     expect(find.text('聊天'), findsNothing);
     await tester.tap(find.text('商店'));
     await tester.pumpAndSettle();
-    expect(state.scopedApps, contains('org.removed'));
+    expect(state.scopedApps, isNot(contains('android.store')));
 
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(state.appScope, AppScope.include);
-    expect(state.scopedApps, {'org.chat', 'android.store'});
-    expect(find.text('仅 2 个'), findsOneWidget);
+    expect(state.scopedApps, {'org.chat', 'org.later', 'android.store'});
+    expect(find.text('仅 3 个'), findsOneWidget);
+  });
+
+  testWidgets('只查看不改动时, 切后台和返回都不改名单, 也不重新保存', (tester) async {
+    for (final scope in AppScope.values) {
+      final state = await openSettings(
+        tester,
+        scope: scope.name,
+        selected: ['org.chat', 'org.later'],
+      );
+      var changes = 0;
+      state.addListener(() => changes++);
+      await tester.tap(find.text('分应用代理'));
+      await tester.pumpAndSettle();
+      for (final step in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(step);
+      }
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(state.appScope, scope);
+      expect(state.scopedApps, {'org.chat', 'org.later'});
+      expect(changes, 0, reason: scope.name);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('范围是全部时也列出应用, 勾选后改为仅选中', (tester) async {

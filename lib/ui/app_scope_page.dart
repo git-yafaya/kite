@@ -23,7 +23,9 @@ class _AppScopePageState extends State<AppScopePage> {
   late final AppLifecycleListener _lifecycle;
   final _icons = <String, Future<Uint8List>>{};
   late AppScope _scope = widget.state.appScope;
-  late Set<String> _selected;
+
+  /// 含没有安装的: 换手机恢复备份后, 应用可能还没装完.
+  late final _selected = {...widget.state.scopedApps};
   String _query = '';
 
   /// 用户安装的在前, 系统应用在后, 各自把打开页面时已选的排在最前; 读取完成前为 null.
@@ -45,20 +47,13 @@ class _AppScopePageState extends State<AppScopePage> {
   Future<void> _load() async {
     final apps = await widget.state.installedApps();
     if (!mounted) return;
-    // 去掉已经卸载的.
-    final selected = widget.state.scopedApps.intersection({
-      for (final app in apps) app.package,
-    });
     List<InstalledApp> group(bool system) => [
       for (final first in [true, false])
         for (final app in apps)
-          if (app.system == system && selected.contains(app.package) == first)
+          if (app.system == system && _selected.contains(app.package) == first)
             app,
     ];
-    setState(() {
-      _selected = selected;
-      _apps = (user: group(false), system: group(true));
-    });
+    setState(() => _apps = (user: group(false), system: group(true)));
   }
 
   void _save() {
