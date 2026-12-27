@@ -99,16 +99,50 @@ class AutoRecoveryTest {
         assertFalse(recovery.needsProbe(20_000, 0))
     }
 
-    @Test fun repeatedFailureAtOneSiteIsOneEpisode() {
+    private fun sustainedStall(seconds: Long) = buildList {
         recovery.watch("A")
-        var probes = 0
-        for (i in 0L..300L) {
+        for (i in 0L..seconds) {
             if (i % 5 == 0L) recovery.onConnect("A", i * 1_000)
-            if (recovery.needsProbe(i * 1_000, 0)) probes++
+            if (recovery.needsProbe(i * 1_000, 0)) {
+                add(i)
+                recovery.onGroupResult(true)
+            }
         }
-        assertEquals(1, probes)
-        recovery.onConnect("A", 340_000)
-        assertTrue(recovery.needsProbe(344_000, 0))
+    }
+
+    @Test fun repeatedFailureWithHealthyNodesBacksOffToThreeMinutes() {
+        assertEquals(listOf(3L, 18L, 48L, 108L, 228L, 408L, 588L), sustainedStall(600))
+    }
+
+    @Test fun noDelayedProbeAfterRequestsStopAndIdleEndsTheBackoff() {
+        sustainedStall(110)
+        recovery.onConnect("A", 115_000)
+        assertFalse(recovery.needsProbe(228_000, 0))
+        recovery.onConnect("A", 229_000)
+        assertTrue(recovery.needsProbe(232_000, 0))
+    }
+
+    @Test fun downstreamTrafficClearsBackoffButKeepsTheMinimumGap() {
+        sustainedStall(110)
+        assertFalse(recovery.needsProbe(111_000, 8))
+        recovery.onConnect("A", 112_000)
+        assertFalse(recovery.needsProbe(122_999, 0))
+        assertTrue(recovery.needsProbe(123_000, 0))
+    }
+
+    @Test fun nodeChangeClearsBackoff() {
+        sustainedStall(110)
+        recovery.watch("B")
+        recovery.onConnect("B", 121_000)
+        assertTrue(recovery.needsProbe(124_000, 0))
+    }
+
+    @Test fun totalOutageClearsBackoff() {
+        sustainedStall(108)
+        recovery.onGroupResult(false)
+        assertFalse(recovery.needsProbe(124_000, 0))
+        recovery.onConnect("A", 125_000)
+        assertTrue(recovery.needsProbe(128_000, 0))
     }
 
     @Test fun noSuccessfulNodeAllowsAnotherProbeOnlyAfterNewDemand() {
@@ -126,12 +160,81 @@ class AutoRecoveryTest {
         assertTrue(recovery.needsProbe(39_500, 0))
     }
 
-    @Test fun healthyGroupDoesNotRearmRepeatedFailureAtOneSite() {
+    @Test fun oneMoreRequestAfterAHealthyProbeDoesNotStartAnotherRound() {
         recovery.watch("A")
         recovery.onConnect("A", 0)
         assertTrue(recovery.needsProbe(3_000, 0))
         recovery.onGroupResult(true)
         recovery.onConnect("A", 20_000)
         assertFalse(recovery.needsProbe(25_000, 0))
+    }
+
+    @Test fun newTrafficCanRevealAnOutageAfterAHealthyProbe() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        recovery.onGroupResult(true)
+        for (now in 6_000L..15_000L step 3_000) recovery.onConnect("A", now)
+        assertFalse(recovery.needsProbe(17_999, 0))
+        assertTrue(recovery.needsProbe(18_000, 0))
+    }
+
+    @Test fun continuousDnsRetriesStillCountWhenTheProbeGapEnds() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        recovery.onGroupResult(true)
+        for (now in 6_000L..18_000L step 4_000) recovery.onDns(now)
+        assertTrue(recovery.needsProbe(18_000, 0))
+    }
+
+    @Test fun nextTickCanArriveJustBeforeThePreviousGroupResult() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        for (now in 6_000L..18_000L step 3_000) recovery.onConnect("A", now)
+        assertFalse(recovery.needsProbe(18_000, 0))
+        recovery.watch("B")
+        recovery.onGroupResult(true)
+        assertFalse(recovery.needsProbe(19_000, 0))
+    }
+
+    @Test fun onePendingConnectionDoesNotHideSubsequentDnsRetries() {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        assertTrue(recovery.needsProbe(3_000, 0))
+        recovery.onGroupResult(true)
+        recovery.onConnect("A", 6_000)
+        recovery.onDns(8_000)
+        recovery.onDns(12_000)
+        recovery.onDns(16_000)
+        assertTrue(recovery.needsProbe(18_000, 0))
+    }
+
+    @Test fun directBrowsingDoesNotKeepProbingOneSilentProxyConnection() {
+        assertEquals(listOf(3L), probesWithDirectBrowsing(secondConnection = false))
+    }
+
+    @Test fun directLookupsDoNotTurnOneMoreConnectionIntoSustainedProxyDemand() {
+        assertEquals(listOf(3L), probesWithDirectBrowsing(secondConnection = true))
+    }
+
+    private fun probesWithDirectBrowsing(secondConnection: Boolean): List<Long> {
+        recovery.watch("A")
+        recovery.onConnect("A", 0)
+        val probes = mutableListOf<Long>()
+        for (second in 1L..300) {
+            val now = second * 1_000
+            if (secondConnection && second == 6L) recovery.onConnect("A", now)
+            if (second % 4 == 0L) {
+                recovery.onDns(now - 100)
+                recovery.onConnect("direct", now)
+            }
+            if (recovery.needsProbe(now, 0)) {
+                probes += second
+                recovery.onGroupResult(true)
+            }
+        }
+        return probes
     }
 }

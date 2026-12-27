@@ -81,6 +81,8 @@ internal class VpnMonitor(
                 try {
                     client.urlTest("auto")
                 } catch (e: Exception) {
+                    // 请求未发出，不会收到这次测速的分组回调。
+                    recovery.onGroupResult(false)
                     Log.w("Kite", "自动组测速请求失败", e)
                 }
             }
