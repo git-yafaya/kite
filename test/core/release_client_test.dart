@@ -14,6 +14,8 @@ void main() {
     );
     expect(parseRelease('{"tag_name":"v0.1.0"}', '0.1.0'), isNull);
     expect(parseRelease('{"tag_name":"0.1.0"}', '0.2.0'), isNull);
+    expect(parseRelease('{"tag_name":"v0.2.0"}', '0.3.0-beta.1'), isNull);
+    expect(parseRelease('{"tag_name":"v0.3.0"}', '0.3.0-beta.1'), isNotNull);
   });
 
   test('不把缺失或无法解析的标签当成最新版本', () {
