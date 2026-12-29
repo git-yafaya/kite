@@ -1,4 +1,4 @@
-// 底部提示: 内核启动失败, 订阅更新结果, 测试失败, 控制中心开关的添加结果, 备份的导出和恢复结果.
+// 底部提示: 内核启动失败, 订阅更新结果, 测试失败, 控制中心开关的添加结果, 备份的导出和恢复结果, 规则已保存, 日志已复制.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -10,12 +10,15 @@ void _show(ScaffoldMessengerState messenger, String text) => messenger
   ..showSnackBar(SnackBar(content: Text(text)));
 
 /// 传 messenger 而不是 context, 这样页面关闭后仍能提示.
+/// [done] 是成功时的提示, 页面本身能看出结果的不用传.
 Future<void> showVpnError(
   ScaffoldMessengerState messenger,
-  Future<void> action,
-) async {
+  Future<void> action, {
+  String? done,
+}) async {
   try {
     await action;
+    if (done != null) _show(messenger, done);
   } on ConfigNotApplied catch (error) {
     _show(messenger, '配置未生效：${error.reason}');
   } on PlatformException catch (error) {
@@ -36,6 +39,11 @@ Future<void> showTestError(BuildContext context, Future<void> test) async {
         : error.message;
     _show(messenger, '测试失败：$reason');
   }
+}
+
+Future<void> copyLogs(ScaffoldMessengerState messenger, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  _show(messenger, '日志已复制');
 }
 
 /// 添加成功和用户取消时, 系统的确认框已经说明了结果.

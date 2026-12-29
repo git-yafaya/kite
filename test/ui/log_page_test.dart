@@ -100,6 +100,29 @@ void main() {
     expect(find.text('w1'), findsNothing);
     expect(find.text('e1'), findsOneWidget);
 
+    // 只复制筛选后的, 早的在前.
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    await tester.tap(find.text('警告和错误'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('复制日志'));
+    await tester.pumpAndSettle();
+    expect(
+      copied,
+      matches(RegExp(r'^\d\d:\d\d:\d\d 警告 w1\n\d\d:\d\d:\d\d 错误 e1$')),
+    );
+    expect(find.text('日志已复制'), findsOneWidget);
+    await tester.tap(find.text('仅错误'));
+    await tester.pumpAndSettle();
+
     // 再来满额的 info, 前面的三条都该被挤掉.
     for (var i = 0; i < logLimit; i++) {
       send('info', 'n$i');

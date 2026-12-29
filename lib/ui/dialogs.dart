@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../config/singbox_config.dart';
 import '../config/site_rule.dart';
 import '../config/subscription.dart';
 import '../state/app_state.dart';
@@ -37,7 +38,21 @@ Future<void> showRuleDialog(
   BuildContext context,
   AppState state, [
   SiteRule? rule,
-]) => _showCentered(context, _RuleDialog(state, rule));
+]) => _showCentered(context, _RuleDialog(state, old: rule, initial: rule));
+
+/// 从流量去向打开: 已有规则就编辑它, 没有就填好网址, 去向默认选另一个.
+Future<void> showFlowRuleDialog(
+  BuildContext context,
+  AppState state,
+  SiteFlow flow,
+) {
+  final draft = SiteRule(site: flow.site, direct: flow.direct == null);
+  final old = state.siteRules.where(draft.sameSite).firstOrNull;
+  return _showCentered(
+    context,
+    _RuleDialog(state, old: old, initial: old ?? draft, notify: true),
+  );
+}
 
 Future<bool> confirmDelete(BuildContext context, String name) =>
     _confirm(context, title: '删除「$name」？', action: '删除', danger: true);
@@ -206,18 +221,24 @@ class _ImportDialogState extends State<_ImportDialog> {
 }
 
 class _RuleDialog extends StatefulWidget {
-  const _RuleDialog(this.state, this.rule);
+  const _RuleDialog(this.state, {this.old, this.initial, this.notify = false});
 
   final AppState state;
-  final SiteRule? rule;
+
+  /// 正在编辑的规则, 新建时为 null.
+  final SiteRule? old;
+  final SiteRule? initial;
+
+  /// 打开弹窗的页面看不到规则列表时, 用底部提示告诉用户结果.
+  final bool notify;
 
   @override
   State<_RuleDialog> createState() => _RuleDialogState();
 }
 
 class _RuleDialogState extends State<_RuleDialog> {
-  late final _controller = TextEditingController(text: widget.rule?.site);
-  late bool _direct = widget.rule?.direct ?? false;
+  late final _controller = TextEditingController(text: widget.initial?.site);
+  late bool _direct = widget.initial?.direct ?? false;
   String? _error;
 
   @override
@@ -237,23 +258,24 @@ class _RuleDialogState extends State<_RuleDialog> {
     _close(
       widget.state.saveSiteRule(
         SiteRule(site: site, direct: _direct),
-        old: widget.rule,
+        old: widget.old,
       ),
+      widget.state.mode == RouteMode.rule ? '规则已保存' : '规则已保存，仅在规则模式下生效',
     );
   }
 
-  void _close(Future<void> done) {
+  void _close(Future<void> saving, String done) {
     final messenger = ScaffoldMessenger.of(context);
     Navigator.pop(context);
-    showVpnError(messenger, done);
+    showVpnError(messenger, saving, done: widget.notify ? done : null);
   }
 
   @override
   Widget build(BuildContext context) => _FormDialog(
-    title: widget.rule == null ? '添加规则' : '编辑规则',
+    title: widget.old == null ? '添加规则' : '编辑规则',
     input: TextField(
       controller: _controller,
-      autofocus: widget.rule == null,
+      autofocus: widget.initial == null,
       autocorrect: false,
       keyboardType: TextInputType.url,
       onSubmitted: (_) => _save(),
@@ -271,10 +293,10 @@ class _RuleDialogState extends State<_RuleDialog> {
     ),
     action: '保存',
     onAction: _save,
-    secondary: switch (widget.rule) {
+    secondary: switch (widget.old) {
       null => null,
       final rule => TextButton(
-        onPressed: () => _close(widget.state.removeSiteRule(rule)),
+        onPressed: () => _close(widget.state.removeSiteRule(rule), '规则已删除'),
         style: TextButton.styleFrom(
           foregroundColor: Theme.of(context).colorScheme.error,
           textStyle: _secondaryText,
