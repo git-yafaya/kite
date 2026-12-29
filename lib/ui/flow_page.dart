@@ -1,9 +1,10 @@
-// 流量去向页: 每个网址走的哪个节点还是直连, 新的在最上面. 只在页面打开且已连接时读取.
+// 流量去向页: 每个网址走的哪个节点还是直连, 新的在最上面, 点一下可以给它设规则. 只在页面打开且已连接时读取.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'dialogs.dart';
 import 'labels.dart';
 import 'row_card.dart';
 import 'search_field.dart';
@@ -140,6 +141,7 @@ class _FlowPageState extends State<FlowPage> {
       ),
       result: direct == null ? '代理' : '直连',
       resultColor: direct == null ? null : colors.onSurfaceVariant,
+      onTap: () => showFlowRuleDialog(context, widget.state, flow),
     );
   }
 

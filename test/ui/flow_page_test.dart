@@ -1,0 +1,71 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/config/site_rule.dart';
+import 'package:kite/state/app_state.dart';
+import 'package:kite/ui/flow_page.dart';
+import 'package:kite/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets('点一行可以设规则: 去向默认选相反的, 已有规则时改为编辑', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (_) async => null,
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('started')),
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/flows'),
+      MockStreamHandler.inline(
+        onListen: (_, sink) => sink.success([
+          {'site': 'a.example', 'outbound': 'n1', 'rule': 'final', 'bytes': 10},
+          {
+            'site': 'b.example',
+            'outbound': 'direct',
+            'rule': 'rule_set=[geosite-cn geoip-cn]',
+            'bytes': 20,
+          },
+        ]),
+      ),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: FlowPage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    List<(String, bool)> rules() => [
+      for (final SiteRule(:site, :direct) in state.siteRules) (site, direct),
+    ];
+
+    await tap(find.text('a.example'));
+    expect(find.text('添加规则'), findsOneWidget);
+    await tap(find.text('保存'));
+    expect(rules(), [('a.example', true)]);
+    expect(find.text('规则已保存'), findsOneWidget);
+
+    await tap(find.text('b.example'));
+    await tap(find.text('保存'));
+    expect(rules(), [('b.example', false), ('a.example', true)]);
+
+    await tap(find.text('a.example'));
+    expect(find.text('编辑规则'), findsOneWidget);
+    await tap(find.text('删除'));
+    expect(rules(), [('b.example', false)]);
+    expect(find.text('规则已删除'), findsOneWidget);
+  });
+}

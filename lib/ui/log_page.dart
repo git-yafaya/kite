@@ -1,9 +1,10 @@
-// 日志页: 实时显示内核日志, 最新的在最上面. 只在页面打开且已连接时读取.
+// 日志页: 实时显示内核日志, 最新的在最上面, 可以复制. 只在页面打开且已连接时读取.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'messages.dart';
 import 'sliding_selector.dart';
 import 'theme.dart';
 
@@ -11,6 +12,14 @@ import 'theme.dart';
 const logLimit = 500;
 
 typedef _Entry = ({DateTime time, LogLevel level, String message});
+
+String _clock(DateTime time) => time.toString().substring(11, 19);
+
+String _levelName(LogLevel level) => switch (level) {
+  LogLevel.info => '信息',
+  LogLevel.warn => '警告',
+  LogLevel.error => '错误',
+};
 
 class LogPage extends StatefulWidget {
   const LogPage({super.key, required this.state});
@@ -82,6 +91,15 @@ class _LogPageState extends State<LogPage> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
+  /// 只复制当前筛选出来的, 按时间先后排, 方便从头读.
+  void _copy(List<_Entry> entries) => copyLogs(
+    ScaffoldMessenger.of(context),
+    [
+      for (final entry in entries.reversed)
+        '${_clock(entry.time)} ${_levelName(entry.level)} ${entry.message}',
+    ].join('\n'),
+  );
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -90,7 +108,17 @@ class _LogPageState extends State<LogPage> {
         if (entry.level.index >= _minLevel.index) entry,
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('日志')),
+      appBar: AppBar(
+        title: const Text('日志'),
+        actions: [
+          IconButton(
+            tooltip: '复制日志',
+            onPressed: visible.isEmpty ? null : () => _copy(visible),
+            icon: const Icon(Icons.content_copy_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
@@ -162,8 +190,6 @@ class _LogRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    String two(int value) => value.toString().padLeft(2, '0');
-    final time = entry.time;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
@@ -171,15 +197,10 @@ class _LogRow extends StatelessWidget {
         children: [
           Text.rich(
             TextSpan(
-              text:
-                  '${two(time.hour)}:${two(time.minute)}:${two(time.second)}  ',
+              text: '${_clock(entry.time)}  ',
               children: [
                 TextSpan(
-                  text: switch (entry.level) {
-                    LogLevel.info => '信息',
-                    LogLevel.warn => '警告',
-                    LogLevel.error => '错误',
-                  },
+                  text: _levelName(entry.level),
                   style: switch (entry.level) {
                     LogLevel.info => null,
                     LogLevel.warn => TextStyle(
