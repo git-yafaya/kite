@@ -31,7 +31,7 @@
 
 ## 内核 (libbox)
 
-- 版本固定 sing-box **v1.14.11**, 升级要手动改并验证 gecko 仍可用.
+- 版本固定 sing-box **v1.14.12**, 升级要手动改并验证 gecko 仍可用.
 - 用官方脚本 `go run ./cmd/internal/build_libbox -target android` 编译, 标签不自行删改. 脚本要求 JDK 17, NDK `28.0.13004108`, SagerNet gomobile `v0.1.13`.
 - 产物 `libbox.aar` 放 `android/app/libs/`, 不提交 (已在 `.gitignore`).
 - gecko 配置写法: 出站 `obfs` 里 `"type": "gecko"`, 字段 `password`, `min_packet_size`, `max_packet_size`.
