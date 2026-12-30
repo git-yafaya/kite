@@ -30,6 +30,7 @@ const exitProxyTag = 'exit-in';
 const directTag = 'direct';
 const _remoteDns = 'dns-remote';
 const _localDns = 'dns-local';
+const _nodeDns = 'dns-node';
 
 /// 首次启动即使不能访问上游也使用随包名单。后续热更新和缓存由 libbox 负责。
 const _geositeCn = 'geosite-cn';
@@ -74,7 +75,9 @@ Map<String, dynamic> buildConfig({
           'server': '1.1.1.1',
           'detour': proxyTag,
         },
-        _localDnsServer,
+        // 用 UDP: HTTPS 长连接闲置后可能被网络悄悄丢掉, 之后 10 秒内国内域名全都解析不了, 微信等应用就报网络错误.
+        {'type': 'udp', 'tag': _localDns, 'server': _aliDns},
+        _nodeDnsServer,
       ],
       'rules': [
         {'clash_mode': directMode, 'server': _localDns},
@@ -132,6 +135,7 @@ Map<String, dynamic> buildConfig({
     'route': {
       'rules': [
         ..._exitProxyRules(nodes),
+        _rejectPublicIPv6(sites),
         {'action': 'sniff'},
         {
           'type': 'logical',
@@ -168,7 +172,7 @@ Map<String, dynamic> buildConfig({
       ],
       'final': proxyTag,
       'auto_detect_interface': true,
-      'default_domain_resolver': _localDns,
+      'default_domain_resolver': _nodeDns,
     },
     'experimental': {
       'cache_file': {'enabled': true},
@@ -178,6 +182,27 @@ Map<String, dynamic> buildConfig({
         'default_mode': mode.clashName,
       },
     },
+  };
+}
+
+/// 域名只解析出 IPv4, 但微信等应用会直接连 IPv6 地址. tun 先接受再去连, 所在网络没有 IPv6 时应用以为连上了,
+/// 随后又断开. 放在 sniff 前面, 连接建立之前就拒绝, 应用会马上改用 IPv4. 局域网和自己指定的 IPv6 照常放行.
+Map<String, dynamic> _rejectPublicIPv6(List<SiteRule> sites) {
+  final allowed = [
+    for (final rule in sites)
+      if (isIpv6(rule.site)) '${rule.site}/128',
+  ];
+  return {
+    'type': 'logical',
+    'mode': 'and',
+    'rules': [
+      {'ip_version': 6},
+      {'ip_is_private': true, 'invert': true},
+      if (allowed.isNotEmpty) {'ip_cidr': allowed, 'invert': true},
+    ],
+    'action': 'reject',
+    // 默认拒绝次数多了会改成不回应, 应用要等到超时.
+    'no_drop': true,
   };
 }
 
@@ -201,7 +226,7 @@ Map<String, dynamic> buildTestConfig({
   required String clashSecret,
 }) => {
   'dns': {
-    'servers': [_localDnsServer],
+    'servers': [_nodeDnsServer],
     'strategy': 'ipv4_only',
   },
   'inbounds': [_exitProxy(nodes, clashSecret)],
@@ -209,18 +234,17 @@ Map<String, dynamic> buildTestConfig({
   'route': {
     'rules': _exitProxyRules(nodes),
     'auto_detect_interface': true,
-    'default_domain_resolver': _localDns,
+    'default_domain_resolver': _nodeDns,
   },
   'experimental': {
     'clash_api': {'external_controller': clashAddress, 'secret': clashSecret},
   },
 };
 
-const _localDnsServer = {
-  'type': 'https',
-  'tag': _localDns,
-  'server': '223.5.5.5',
-};
+const _aliDns = '223.5.5.5';
+
+/// 只解析节点自己的域名, 加密查询, 不让运营商看到或篡改.
+const _nodeDnsServer = {'type': 'https', 'tag': _nodeDns, 'server': _aliDns};
 
 List<Map<String, dynamic>> _nodeOutbounds(List<Node> nodes) => [
   for (final node in nodes)

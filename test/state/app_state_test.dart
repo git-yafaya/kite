@@ -863,6 +863,8 @@ void main() {
     calls.clear();
     await reloaded.launched();
     expect(starts(), isEmpty);
+    // 不连接也要保存一次, 升级后磁贴才会用上新版的配置.
+    expect(calls.map((c) => c.method), contains('saveConfig'));
   });
 
   test('打开时已经连着, 不重新连接', () async {

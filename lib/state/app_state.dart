@@ -263,12 +263,13 @@ class AppState extends ChangeNotifier {
 
   Future<void> connect() => _controller.apply(VpnChange.connect);
 
-  /// 界面显示后调用一次, 按设置自动连接.
+  /// 界面显示后调用一次, 按设置自动连接. 不连接时也重新保存启动配置,
+  /// 升级后磁贴和开机连接才会用上新版的配置.
   Future<void> launched() async {
     await _controller.statusKnown;
-    if (_connectOnLaunch && nodes.isNotEmpty && status == VpnStatus.stopped) {
-      await connect();
-    }
+    if (nodes.isEmpty) return;
+    final connecting = _connectOnLaunch && status == VpnStatus.stopped;
+    await _controller.apply(connecting ? VpnChange.connect : VpnChange.save);
   }
 
   Map<String, dynamic> _config(List<Node> candidates, {Backup? backup}) =>

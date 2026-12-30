@@ -12,7 +12,8 @@ typedef LaunchConfig = ({
   String selected,
 });
 
-enum VpnChange { connect, reload, mode, selection }
+/// [save] 只保存启动配置, 不影响正在运行的内核.
+enum VpnChange { save, connect, reload, mode, selection }
 
 class VpnController {
   VpnController(this._vpn, this._api, this._snapshot);

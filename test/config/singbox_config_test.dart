@@ -149,6 +149,59 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
+  test('国内域名用 UDP 查询, 节点自己的域名仍用加密查询', () {
+    final config = buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+    );
+    final types = {
+      for (final server in config['dns']['servers'] as List)
+        server['tag']: server['type'],
+    };
+    expect(types[(config['dns']['rules'] as List).last['server']], 'udp');
+    expect(types[config['route']['default_domain_resolver']], 'https');
+  });
+
+  test('公网 IPv6 在识别流量之前就拒绝, 放行局域网和自己指定的地址', () {
+    List<dynamic> routes(List<SiteRule> sites) =>
+        buildConfig(
+              nodes: parseNodes('hy2://a@x.com'),
+              selected: autoTag,
+              mode: RouteMode.rule,
+              clashAddress: '127.0.0.1:9797',
+              clashSecret: 'secret',
+              siteRules: sites,
+            )['route']['rules']
+            as List;
+    final plain = routes(const []);
+    final reject = plain.firstWhere((r) => r['type'] == 'logical');
+    expect(
+      plain.indexOf(reject),
+      lessThan(plain.indexWhere((r) => r['action'] == 'sniff')),
+    );
+    expect(reject, {
+      'type': 'logical',
+      'mode': 'and',
+      'rules': [
+        {'ip_version': 6},
+        {'ip_is_private': true, 'invert': true},
+      ],
+      'action': 'reject',
+      'no_drop': true,
+    });
+    final custom = routes(const [
+      SiteRule(site: '2001:db8::1', direct: true),
+      SiteRule(site: '1.2.3.4', direct: true),
+    ]).firstWhere((r) => r['type'] == 'logical');
+    expect((custom['rules'] as List).last, {
+      'ip_cidr': ['2001:db8::1/128'],
+      'invert': true,
+    });
+  });
+
   test('IPv4 映射地址按内核实际收到的 IPv4 匹配，不作为域名解析', () {
     final config = buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
