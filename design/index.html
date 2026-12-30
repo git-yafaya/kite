@@ -429,7 +429,7 @@ button.card .card-head { height: 21px; }
     <div class="appbar"><button class="icon-btn" data-act="back" aria-label="返回"><svg class="ic"><use href="#i-arrow-back"/></svg></button><h2>关于</h2></div>
     <div class="body stack">
       <div class="card group">
-        <div class="info"><div class="grow">Kite</div><span>0.5.0</span></div>
+        <div class="info"><div class="grow">Kite</div><span>0.6.0</span></div>
         <div class="info"><div class="grow">sing-box 内核</div><span>1.14.12</span></div>
       </div>
       <div class="card group">
@@ -438,15 +438,15 @@ button.card .card-head { height: 21px; }
       <div class="card notice">
         <h3>更新公告</h3>
         <div id="newNotice" hidden>
-          <h4>v0.6.0</h4>
+          <h4>v0.7.0</h4>
           <h5>新功能</h5>
           <ul><li>示例功能：这里显示新版本的公告。</li></ul>
         </div>
-        <h4>v0.5.0（2026-12-29）</h4>
+        <h4>v0.6.0（2026-12-30）</h4>
         <h5>新功能</h5>
-        <ul><li>自动检查新版：打开 Kite 时会自动检查新版本，每天最多一次。发现新版后，设置页的“关于”会显示新版本号。</li></ul>
+        <ul><li>快速设置规则：在“设置 → 流量去向”中点击一行，即可为该网址选择走代理或直连，无需手动输入网址。</li></ul>
         <h5>升级说明</h5>
-        <p>打开安装界面前会自动断开连接，更新后请重新连接。</p>
+        <p>打开安装界面前会自动断开连接，更新后请打开 Kite 重新连接。</p>
         <small>注：需要 Android 12 或更高版本，仅支持 64 位 ARM 设备。</small>
       </div>
     </div>
@@ -752,7 +752,7 @@ const acts = {
       const download = percent => {
         $('updateValue').textContent = `${percent}%`;
         if (percent < 100) { later(300, () => download(percent + 10)); return; }
-        $('updateValue').textContent = '0.6.0';
+        $('updateValue').textContent = '0.7.0';
         b.disabled = false;
         snack('打开系统安装界面');
       };
@@ -762,9 +762,9 @@ const acts = {
     $('updateValue').textContent = '正在检查';
     later(600, () => {
       $('updateLabel').textContent = '立即更新';
-      $('updateValue').textContent = '0.6.0';
+      $('updateValue').textContent = '0.7.0';
       $('newNotice').hidden = false;
-      $('newVersion').textContent = '新版 0.6.0';
+      $('newVersion').textContent = '新版 0.7.0';
       b.disabled = false;
     });
   },
