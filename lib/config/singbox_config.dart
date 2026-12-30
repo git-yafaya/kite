@@ -65,6 +65,10 @@ Map<String, dynamic> buildConfig({
   }
   // 更具体的域名排在前面，指定了 example.com 后还能单独指定 www.example.com。
   sites.sort((a, b) => b.site.length.compareTo(a.site.length));
+  final ipv6Sites = [
+    for (final rule in sites)
+      if (isIpv6(rule.site)) '${rule.site}/128',
+  ];
 
   return {
     'dns': {
@@ -109,8 +113,12 @@ Map<String, dynamic> buildConfig({
       {
         'type': 'tun',
         'tag': 'tun-in',
-        // 保留 IPv6 地址, 让 IPv6 流量也进 tun, 不从系统网络泄漏.
-        'address': ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+        // 有 IPv6 地址时, 微信等应用会以为网络支持 IPv6, 优先去连 IPv6, 图片就加载不出来. 只在用户指定了 IPv6
+        // 网址时才配. 不配也不会泄漏: 安卓会拦掉 VPN 没有配置的那一类地址.
+        'address': [
+          '172.19.0.1/30',
+          if (ipv6Sites.isNotEmpty) 'fdfe:dcba:9876::1/126',
+        ],
         'auto_route': true,
         // 默认的 mixed 会在 VPN 网卡上监听 TCP, 安卓建立 VPN 时偶尔把它清掉, 表现为已连接却打不开网页
         'stack': 'gvisor',
@@ -135,7 +143,7 @@ Map<String, dynamic> buildConfig({
     'route': {
       'rules': [
         ..._exitProxyRules(nodes),
-        _rejectPublicIPv6(sites),
+        if (ipv6Sites.isNotEmpty) _rejectPublicIPv6(ipv6Sites),
         {'action': 'sniff'},
         {
           'type': 'logical',
@@ -185,26 +193,20 @@ Map<String, dynamic> buildConfig({
   };
 }
 
-/// 域名只解析出 IPv4, 但微信等应用会直接连 IPv6 地址. tun 先接受再去连, 所在网络没有 IPv6 时应用以为连上了,
-/// 随后又断开. 放在 sniff 前面, 连接建立之前就拒绝, 应用会马上改用 IPv4. 局域网和自己指定的 IPv6 照常放行.
-Map<String, dynamic> _rejectPublicIPv6(List<SiteRule> sites) {
-  final allowed = [
-    for (final rule in sites)
-      if (isIpv6(rule.site)) '${rule.site}/128',
-  ];
-  return {
-    'type': 'logical',
-    'mode': 'and',
-    'rules': [
-      {'ip_version': 6},
-      {'ip_is_private': true, 'invert': true},
-      if (allowed.isNotEmpty) {'ip_cidr': allowed, 'invert': true},
-    ],
-    'action': 'reject',
-    // 默认拒绝次数多了会改成不回应, 应用要等到超时.
-    'no_drop': true,
-  };
-}
+/// 只放行局域网和 [allowed]. tun 会先接受再去连, 所在网络没有 IPv6 时应用以为连上了, 随后又断开.
+/// 放在 sniff 前面, 连接建立之前就拒绝.
+Map<String, dynamic> _rejectPublicIPv6(List<String> allowed) => {
+  'type': 'logical',
+  'mode': 'and',
+  'rules': [
+    {'ip_version': 6},
+    {'ip_is_private': true, 'invert': true},
+    {'ip_cidr': allowed, 'invert': true},
+  ],
+  'action': 'reject',
+  // 默认拒绝次数多了会改成不回应, 应用要等到超时.
+  'no_drop': true,
+};
 
 Map<String, dynamic> _ruleSet(String tag) {
   final repo = tag == _geoipCn ? 'sing-geoip' : 'sing-geosite';

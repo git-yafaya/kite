@@ -63,6 +63,18 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+        <!-- 没有这个入口时，长按磁贴打开的是系统的应用信息页 -->
+        <activity
+            android:name=".vpn.TileSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <!-- 默认停用, 在设置里打开 "开机自动连接" 后启用 -->
         <receiver
             android:name=".vpn.BootReceiver"

@@ -165,22 +165,38 @@ void main() {
     expect(types[config['route']['default_domain_resolver']], 'https');
   });
 
-  test('公网 IPv6 在识别流量之前就拒绝, 放行局域网和自己指定的地址', () {
-    List<dynamic> routes(List<SiteRule> sites) =>
-        buildConfig(
-              nodes: parseNodes('hy2://a@x.com'),
-              selected: autoTag,
-              mode: RouteMode.rule,
-              clashAddress: '127.0.0.1:9797',
-              clashSecret: 'secret',
-              siteRules: sites,
-            )['route']['rules']
-            as List;
-    final plain = routes(const []);
-    final reject = plain.firstWhere((r) => r['type'] == 'logical');
+  test('只在用户指定了 IPv6 网址时配 IPv6 地址, 并拒绝其他公网 IPv6', () {
+    Map<String, dynamic> config(List<SiteRule> sites) => buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      siteRules: sites,
+    );
+    const ipv4 = SiteRule(site: '1.2.3.4', direct: true);
+
+    final plain = config(const [ipv4]);
+    expect(plain['inbounds'][0]['address'], ['172.19.0.1/30']);
     expect(
-      plain.indexOf(reject),
-      lessThan(plain.indexWhere((r) => r['action'] == 'sniff')),
+      (plain['route']['rules'] as List).where((r) => r['type'] == 'logical'),
+      hasLength(1),
+      reason: '只剩拦截 DNS 的那条',
+    );
+
+    final custom = config(const [
+      SiteRule(site: '2001:db8::1', direct: true),
+      ipv4,
+    ]);
+    expect(custom['inbounds'][0]['address'], [
+      '172.19.0.1/30',
+      'fdfe:dcba:9876::1/126',
+    ]);
+    final rules = custom['route']['rules'] as List;
+    final reject = rules.firstWhere((r) => r['type'] == 'logical');
+    expect(
+      rules.indexOf(reject),
+      lessThan(rules.indexWhere((r) => r['action'] == 'sniff')),
     );
     expect(reject, {
       'type': 'logical',
@@ -188,17 +204,13 @@ void main() {
       'rules': [
         {'ip_version': 6},
         {'ip_is_private': true, 'invert': true},
+        {
+          'ip_cidr': ['2001:db8::1/128'],
+          'invert': true,
+        },
       ],
       'action': 'reject',
       'no_drop': true,
-    });
-    final custom = routes(const [
-      SiteRule(site: '2001:db8::1', direct: true),
-      SiteRule(site: '1.2.3.4', direct: true),
-    ]).firstWhere((r) => r['type'] == 'logical');
-    expect((custom['rules'] as List).last, {
-      'ip_cidr': ['2001:db8::1/128'],
-      'invert': true,
     });
   });
 
