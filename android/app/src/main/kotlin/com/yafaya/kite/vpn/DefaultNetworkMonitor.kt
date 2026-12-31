@@ -27,10 +27,15 @@ class DefaultNetworkMonitor(context: Context) {
 
     private var listener: InterfaceUpdateListener? = null
 
+    /** 当前的系统网络, 断网时为 null. 内核的线程也会读. */
+    @Volatile var network: Network? = null
+        private set
+
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = report(linkProperties)
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = report(network, linkProperties)
 
         override fun onLost(network: Network) {
+            this@DefaultNetworkMonitor.network = null
             listener?.updateDefaultInterface("", -1, false, false)
         }
     }
@@ -40,17 +45,18 @@ class DefaultNetworkMonitor(context: Context) {
         // 内核启动时就要知道出站网卡, 先同步报一次当前网络, 之后由回调跟进变化.
         connectivity.activeNetwork
             ?.takeUnless { connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ?: true }
-            ?.let { connectivity.getLinkProperties(it) }
-            ?.let(::report)
+            ?.let { network -> connectivity.getLinkProperties(network)?.let { report(network, it) } }
         connectivity.registerBestMatchingNetworkCallback(request, callback, callbackHandler)
     }
 
     fun stop() {
         connectivity.unregisterNetworkCallback(callback)
         listener = null
+        network = null
     }
 
-    private fun report(linkProperties: LinkProperties) {
+    private fun report(network: Network, linkProperties: LinkProperties) {
+        this.network = network
         val name = linkProperties.interfaceName ?: return
         val index = NetworkInterface.getByName(name)?.index ?: return
         listener?.updateDefaultInterface(name, index, false, false)

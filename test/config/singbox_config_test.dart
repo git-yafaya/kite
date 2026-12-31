@@ -149,7 +149,7 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
-  test('国内域名用 UDP 查询, 节点自己的域名仍用加密查询', () {
+  test('国内域名交给系统解析, 节点自己的域名仍用加密查询', () {
     final config = buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
       selected: autoTag,
@@ -161,7 +161,7 @@ void main() {
       for (final server in config['dns']['servers'] as List)
         server['tag']: server['type'],
     };
-    expect(types[(config['dns']['rules'] as List).last['server']], 'udp');
+    expect(types[(config['dns']['rules'] as List).last['server']], 'local');
     expect(types[config['route']['default_domain_resolver']], 'https');
   });
 

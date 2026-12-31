@@ -71,8 +71,7 @@ interface PlatformDefaults : PlatformInterface {
 
     override fun clearDNSCache() {}
 
-    // 返回 null 时内核使用自身的 DNS 实现; 配置里不要用 type 为 local 的 DNS 服务器.
-    override fun localDNSTransport(): LocalDNSTransport? = null
+    override fun localDNSTransport(): LocalDNSTransport = SystemDns(networkMonitor)
 
     override fun readWIFIState(): WIFIState? = null
 

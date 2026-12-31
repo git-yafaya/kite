@@ -79,8 +79,9 @@ Map<String, dynamic> buildConfig({
           'server': '1.1.1.1',
           'detour': proxyTag,
         },
-        // 用 UDP: HTTPS 长连接闲置后可能被网络悄悄丢掉, 之后 10 秒内国内域名全都解析不了, 微信等应用就报网络错误.
-        {'type': 'udp', 'tag': _localDns, 'server': _aliDns},
+        // 交给系统解析, 丢包会很快重发. 内核自己查的话, UDP 丢一个包或 HTTPS 长连接失效,
+        // 都要等 10 秒, 期间同一域名的重试也一起等.
+        {'type': 'local', 'tag': _localDns},
         _nodeDnsServer,
       ],
       'rules': [
@@ -243,10 +244,12 @@ Map<String, dynamic> buildTestConfig({
   },
 };
 
-const _aliDns = '223.5.5.5';
-
 /// 只解析节点自己的域名, 加密查询, 不让运营商看到或篡改.
-const _nodeDnsServer = {'type': 'https', 'tag': _nodeDns, 'server': _aliDns};
+const _nodeDnsServer = {
+  'type': 'https',
+  'tag': _nodeDns,
+  'server': '223.5.5.5',
+};
 
 List<Map<String, dynamic>> _nodeOutbounds(List<Node> nodes) => [
   for (final node in nodes)
