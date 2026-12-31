@@ -101,6 +101,10 @@ void main() {
           ? {'app': '0.1.0', 'core': '1.14.11'}
           : null;
     });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => const <Object>[],
+    );
     messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
       call,
     ) async {

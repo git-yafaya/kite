@@ -3,8 +3,6 @@ package com.yafaya.kite.vpn
 
 import android.net.DnsResolver
 import android.os.CancellationSignal
-import android.system.ErrnoException
-import android.system.OsConstants
 import io.nekohasekai.libbox.ExchangeContext
 import io.nekohasekai.libbox.LocalDNSTransport
 import java.util.concurrent.CountDownLatch
@@ -13,6 +11,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val MAX_QUERIES = 4
 private const val RETRY_MILLIS = 500L
+
+/** DNS 的 SERVFAIL. 用 errnoCode 报错的话内核不会回应, 应用要一直等到超时. */
+private const val SERVER_FAILURE = 2
 
 class SystemDns(private val networkMonitor: DefaultNetworkMonitor) : LocalDNSTransport {
     // 传递完整的 DNS 报文, 内核因此只会调用 exchange.
@@ -25,7 +26,7 @@ class SystemDns(private val networkMonitor: DefaultNetworkMonitor) : LocalDNSTra
     override fun exchange(ctx: ExchangeContext, message: ByteArray) {
         val network = networkMonitor.network
         if (network == null) {
-            ctx.errnoCode(OsConstants.ENETUNREACH)
+            ctx.errorCode(SERVER_FAILURE)
             return
         }
         val done = CountDownLatch(1)
@@ -43,7 +44,7 @@ class SystemDns(private val networkMonitor: DefaultNetworkMonitor) : LocalDNSTra
                 finish { if (rcode == 0) ctx.rawSuccess(answer) else ctx.errorCode(rcode) }
 
             override fun onError(error: DnsResolver.DnsException) =
-                finish { ctx.errnoCode((error.cause as? ErrnoException)?.errno ?: OsConstants.EIO) }
+                finish { ctx.errorCode(SERVER_FAILURE) }
         }
         val signals = mutableListOf<CancellationSignal>()
         // 系统要等 5 秒才重发丢掉的包, 内核又会让同一域名的重试一起等, 所以这里自己提前重发.

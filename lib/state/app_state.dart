@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/appearance.dart';
 import '../config/backup.dart';
 import '../config/config_error.dart';
+import '../config/domestic_apps.dart';
 import '../config/node.dart';
 import '../config/node_parser.dart';
 import '../config/singbox_config.dart';
@@ -50,6 +51,7 @@ const _appScopeKey = 'app_scope';
 const _scopedAppsKey = 'scoped_apps';
 const _siteRulesKey = 'site_rules';
 const _blockAdsKey = 'block_ads';
+const _domesticExcludedKey = 'domestic_apps_excluded';
 const _appearanceKey = 'appearance';
 const _connectOnBootKey = 'connect_on_boot';
 const _connectOnLaunchKey = 'connect_on_launch';
@@ -267,9 +269,33 @@ class AppState extends ChangeNotifier {
   /// 升级后磁贴和开机连接才会用上新版的配置.
   Future<void> launched() async {
     await _controller.statusKnown;
+    await _excludeDomesticApps();
     if (nodes.isEmpty) return;
     final connecting = _connectOnLaunch && status == VpnStatus.stopped;
     await _controller.apply(connecting ? VpnChange.connect : VpnChange.save);
+  }
+
+  /// 只做一次, 之后名单由用户决定. "仅选中" 本来就只有挑过的应用经过 VPN.
+  Future<void> _excludeDomesticApps() async {
+    if (_prefs.getBool(_domesticExcludedKey) ?? false) return;
+    if (_appScope != AppScope.include) {
+      final domestic = {
+        for (final app in await installedApps())
+          if (isDomesticApp(app.package)) app.package,
+      };
+      if (domestic.isNotEmpty) {
+        // "全部" 下留着的名单可能是以前 "仅选中" 用的, 不能当成要排除的.
+        final excluded = _appScope == AppScope.exclude
+            ? _scopedApps
+            : const <String>{};
+        _appScope = AppScope.exclude;
+        _scopedApps = {...excluded, ...domestic};
+        notifyListeners();
+        await _prefs.setString(_appScopeKey, _appScope.name);
+        await _prefs.setStringList(_scopedAppsKey, [..._scopedApps]);
+      }
+    }
+    await _prefs.setBool(_domesticExcludedKey, true);
   }
 
   Map<String, dynamic> _config(List<Node> candidates, {Backup? backup}) =>

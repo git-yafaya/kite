@@ -53,9 +53,11 @@ void main() {
         'totalDown': totalDown,
       });
 
+  late List<Map<String, Object>> installed;
   setUp(() {
     calls.clear();
     systemCalls.clear();
+    installed = [];
     SharedPreferences.setMockInitialValues({});
     messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
       call,
@@ -64,6 +66,10 @@ void main() {
       calls.add(call);
       return null;
     });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => installed,
+    );
     messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
       call,
     ) async {
@@ -865,6 +871,53 @@ void main() {
     expect(starts(), isEmpty);
     // 不连接也要保存一次, 升级后磁贴才会用上新版的配置.
     expect(calls.map((c) => c.method), contains('saveConfig'));
+  });
+
+  test('首次打开时排除国内应用, 只做一次; 仅选中的名单不动', () async {
+    Future<List<Object>> open(Map<String, Object> saved) async {
+      SharedPreferences.setMockInitialValues(saved);
+      installed = [
+        for (final app in ['com.tencent.mm', 'org.chat'])
+          {'package': app, 'label': app, 'system': false},
+      ];
+      final state = await AppState.load();
+      addTearDown(state.dispose);
+      await state.launched();
+      return [state.appScope, ...state.scopedApps];
+    }
+
+    expect(await open({}), [AppScope.exclude, 'com.tencent.mm']);
+    expect(
+      await open({
+        'app_scope': 'exclude',
+        'scoped_apps': ['org.game'],
+      }),
+      [AppScope.exclude, 'org.game', 'com.tencent.mm'],
+    );
+    expect(
+      await open({
+        'app_scope': 'all',
+        'scoped_apps': ['org.old'],
+      }),
+      [AppScope.exclude, 'com.tencent.mm'],
+    );
+    expect(
+      await open({
+        'app_scope': 'include',
+        'scoped_apps': ['org.chat'],
+      }),
+      [AppScope.include, 'org.chat'],
+    );
+
+    SharedPreferences.setMockInitialValues({});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await state.launched();
+    await state.setAppScope(AppScope.all, {});
+    final reloaded = await AppState.load();
+    addTearDown(reloaded.dispose);
+    await reloaded.launched();
+    expect(reloaded.appScope, AppScope.all);
   });
 
   test('打开时已经连着, 不重新连接', () async {

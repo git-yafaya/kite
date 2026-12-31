@@ -109,6 +109,9 @@ Map<String, dynamic> buildConfig({
       'final': _remoteDns,
       // tun 会先在本地接受连接, 服务器没有 IPv6 出口时应用无法自动退回 IPv4.
       'strategy': 'ipv4_only',
+      // 让 [_directBeforeSniff] 在识别域名之前就知道连接是去哪个网址.
+      if (sites.any((rule) => !rule.direct && !isIp(rule.site)))
+        'reverse_mapping': true,
     },
     'inbounds': [
       {
@@ -145,16 +148,14 @@ Map<String, dynamic> buildConfig({
       'rules': [
         ..._exitProxyRules(nodes),
         if (ipv6Sites.isNotEmpty) _rejectPublicIPv6(ipv6Sites),
+        {'port': 53, 'action': 'hijack-dns'},
+        {'clash_mode': directMode, 'outbound': directTag},
+        _directBeforeSniff(ruleMode, [
+          for (final rule in sites)
+            if (!rule.direct) rule.site,
+        ]),
         {'action': 'sniff'},
-        {
-          'type': 'logical',
-          'mode': 'or',
-          'rules': [
-            {'protocol': 'dns'},
-            {'port': 53},
-          ],
-          'action': 'hijack-dns',
-        },
+        {'protocol': 'dns', 'action': 'hijack-dns'},
         for (final rule in sites)
           {
             'clash_mode': ruleMode,
@@ -168,7 +169,6 @@ Map<String, dynamic> buildConfig({
         if (blockAds)
           {'clash_mode': ruleMode, 'rule_set': _geositeAds, 'action': 'reject'},
         {'ip_is_private': true, 'outbound': directTag},
-        {'clash_mode': directMode, 'outbound': directTag},
         {'clash_mode': globalMode, 'outbound': proxyTag},
         {
           'rule_set': [_geositeCn, _geoipCn],
@@ -191,6 +191,30 @@ Map<String, dynamic> buildConfig({
         'default_mode': mode.clashName,
       },
     },
+  };
+}
+
+/// 国内和局域网地址在 sniff 之前就直连. sniff 要先替服务器接受连接才能读到数据, 连不通的服务器也会显示已连上,
+/// 同时连几台服务器再挑最快的应用会挑错, 然后一直等. [proxied] 是用户指定走代理的网址, 照旧处理.
+Map<String, dynamic> _directBeforeSniff(String ruleMode, List<String> proxied) {
+  final addresses = [
+    for (final site in proxied)
+      if (isIp(site)) '$site/${isIpv6(site) ? 128 : 32}',
+  ];
+  final domains = [
+    for (final site in proxied)
+      if (!isIp(site)) site,
+  ];
+  return {
+    'type': 'logical',
+    'mode': 'and',
+    'rules': [
+      {'clash_mode': ruleMode},
+      {'rule_set': _geoipCn, 'ip_is_private': true},
+      if (addresses.isNotEmpty) {'ip_cidr': addresses, 'invert': true},
+      if (domains.isNotEmpty) {'domain_suffix': domains, 'invert': true},
+    ],
+    'outbound': directTag,
   };
 }
 

@@ -149,6 +149,56 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
+  test('国内和局域网地址在识别域名之前直连, 指定走代理的网址除外', () {
+    Map<String, dynamic> config(List<SiteRule> sites) => buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+      siteRules: sites,
+    );
+    Map<String, dynamic> early(Map<String, dynamic> config) {
+      final rules = config['route']['rules'] as List;
+      final index = rules.indexWhere((r) => r['type'] == 'logical');
+      expect(index, lessThan(rules.indexWhere((r) => r['action'] == 'sniff')));
+      expect(
+        rules.indexWhere((r) => r['port'] == 53),
+        lessThan(index),
+        reason: '直接发给国内 DNS 的查询仍要拦下',
+      );
+      return rules[index];
+    }
+
+    final plain = config(const [SiteRule(site: 'a.com', direct: true)]);
+    expect(early(plain), {
+      'type': 'logical',
+      'mode': 'and',
+      'rules': [
+        {'clash_mode': 'Rule'},
+        {'rule_set': 'geoip-cn', 'ip_is_private': true},
+      ],
+      'outbound': directTag,
+    });
+    expect(plain['dns'].containsKey('reverse_mapping'), isFalse);
+
+    final proxied = config(const [
+      SiteRule(site: 'a.cn', direct: false),
+      SiteRule(site: '1.2.3.4', direct: false),
+    ]);
+    expect((early(proxied)['rules'] as List).skip(2), [
+      {
+        'ip_cidr': ['1.2.3.4/32'],
+        'invert': true,
+      },
+      {
+        'domain_suffix': ['a.cn'],
+        'invert': true,
+      },
+    ]);
+    expect(proxied['dns']['reverse_mapping'], isTrue);
+  });
+
   test('国内域名交给系统解析, 节点自己的域名仍用加密查询', () {
     final config = buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
@@ -181,7 +231,7 @@ void main() {
     expect(
       (plain['route']['rules'] as List).where((r) => r['type'] == 'logical'),
       hasLength(1),
-      reason: '只剩拦截 DNS 的那条',
+      reason: '只剩国内地址提前直连的那条',
     );
 
     final custom = config(const [
