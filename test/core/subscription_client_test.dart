@@ -5,50 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/core/subscription_client.dart';
 
 void main() {
-  test('旧地址混入分享链接或节点 JSON 时不发请求，正常编码地址不受影响', () async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => server.close(force: true));
-    var calls = 0;
-    server.listen((request) async {
-      calls++;
-      request.response.write('ok');
-      await request.response.close();
-    });
-    final base = 'http://127.0.0.1:${server.port}/sub';
-    for (final separator in ['\n', '\r\n', ' ', '\t', '\u3000', '\u2003']) {
-      for (final second in [
-        'https://extra.example/list',
-        'hy2://demo@node.example',
-        'vless://demo@node.example',
-        '{"type":"hysteria2","password":"demo"}',
-        '[ {"type":"hysteria2","password":"demo"} ]',
-      ]) {
-        final stored = Uri.parse('$base?group=main$separator$second')
-            .toString();
-        await expectLater(
-          fetchSubscription(Uri.parse(stored)),
-          throwsA(
-            isA<SubscriptionException>().having(
-              (e) => e.message,
-              '提示',
-              allOf(contains('订阅地址'), isNot(contains('demo'))),
-            ),
-          ),
-        );
-      }
-    }
-    expect(calls, 0);
-    for (final path in [
-      '/two%20words',
-      '?next=https://another.example',
-      '?param=see%20https%3A%2F%2Fexample.org',
-      '/two%20%5Bnodes%5D',
-    ]) {
-      expect(await fetchSubscription(Uri.parse('$base$path')), 'ok');
-    }
-    expect(calls, 4);
-  });
-
   test('订阅支持未压缩、分块和多段 gzip，截断或损坏时拒绝部分正文', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

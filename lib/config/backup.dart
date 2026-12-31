@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'appearance.dart';
 import 'node.dart';
 import 'node_parser.dart';
+import 'settings.dart';
 import 'singbox_config.dart';
 import 'site_rule.dart';
 import 'subscription.dart';
@@ -15,29 +16,13 @@ class Backup {
     required this.nodes,
     required this.subscriptions,
     required this.selected,
-    required this.mode,
-    required this.appScope,
-    required this.scopedApps,
-    required this.siteRules,
-    required this.blockAds,
-    required this.appearance,
-    required this.connectOnBoot,
-    required this.connectOnLaunch,
-    required this.hiddenFromRecents,
+    required this.settings,
   });
 
   final List<Node> nodes;
   final List<Subscription> subscriptions;
   final String selected;
-  final RouteMode mode;
-  final AppScope appScope;
-  final Set<String> scopedApps;
-  final List<SiteRule> siteRules;
-  final bool blockAds;
-  final Appearance appearance;
-  final bool connectOnBoot;
-  final bool connectOnLaunch;
-  final bool hiddenFromRecents;
+  final Settings settings;
 
   Map<String, Object> toJson() => {
     'format': 'kite-backup',
@@ -45,15 +30,15 @@ class Backup {
     'nodes': nodes,
     'subscriptions': subscriptions,
     'selected': selected,
-    'mode': mode.name,
-    'appScope': appScope.name,
-    'scopedApps': scopedApps.toList(),
-    'siteRules': siteRules,
-    'blockAds': blockAds,
-    'appearance': appearance.name,
-    'connectOnBoot': connectOnBoot,
-    'connectOnLaunch': connectOnLaunch,
-    'hiddenFromRecents': hiddenFromRecents,
+    'mode': settings.mode.name,
+    'appScope': settings.appScope.name,
+    'scopedApps': settings.scopedApps.toList(),
+    'siteRules': settings.siteRules,
+    'blockAds': settings.blockAds,
+    'appearance': settings.appearance.name,
+    'connectOnBoot': settings.connectOnBoot,
+    'connectOnLaunch': settings.connectOnLaunch,
+    'hiddenFromRecents': settings.hiddenFromRecents,
   };
 
   factory Backup.decode(String text) {
@@ -78,7 +63,6 @@ class Backup {
       if (url == null || !validSubscriptionPort(url)) {
         throw const FormatException('备份中的订阅地址无效');
       }
-      // 旧版可能同时导入过相同地址，节点归属取决于订阅 ID。
       if (!ids.add(id)) {
         throw const FormatException('备份中有重复的订阅标识');
       }
@@ -130,15 +114,17 @@ class Backup {
       nodes: List.unmodifiable(nodes),
       subscriptions: List.unmodifiable(sources),
       selected: nodeIds.contains(selected) ? selected : autoTag,
-      mode: _option(data, 'mode', RouteMode.values),
-      appScope: _option(data, 'appScope', AppScope.values),
-      scopedApps: Set.unmodifiable(apps),
-      siteRules: List.unmodifiable(rules),
-      blockAds: _field<bool>(data, 'blockAds'),
-      appearance: _option(data, 'appearance', Appearance.values),
-      connectOnBoot: _field<bool>(data, 'connectOnBoot'),
-      connectOnLaunch: _field<bool>(data, 'connectOnLaunch'),
-      hiddenFromRecents: _field<bool>(data, 'hiddenFromRecents'),
+      settings: Settings(
+        mode: _option(data, 'mode', RouteMode.values),
+        appScope: _option(data, 'appScope', AppScope.values),
+        scopedApps: Set.unmodifiable(apps),
+        siteRules: List.unmodifiable(rules),
+        blockAds: _field<bool>(data, 'blockAds'),
+        appearance: _option(data, 'appearance', Appearance.values),
+        connectOnBoot: _field<bool>(data, 'connectOnBoot'),
+        connectOnLaunch: _field<bool>(data, 'connectOnLaunch'),
+        hiddenFromRecents: _field<bool>(data, 'hiddenFromRecents'),
+      ),
     );
   }
 }

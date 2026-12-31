@@ -9,12 +9,19 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  const bad = {
+  const noTls = {
     'type': 'hysteria2',
     'server': 'bad.example',
-    'server_port': '443',
+    'server_port': 443,
   };
-  Future<AppState> open(WidgetTester tester, {bool legacy = false}) async {
+  const vless = {
+    'type': 'vless',
+    'server': 'a.example',
+    'server_port': 443,
+    'uuid': '11111111-1111-4111-a111-111111111111',
+    'tls': {'enabled': true},
+  };
+  Future<AppState> open(WidgetTester tester, {bool saved = false}) async {
     tester.view.physicalSize = const Size(390, 820);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -38,9 +45,9 @@ void main() {
       return c.method == 'versions' ? {'app': '1', 'core': '2'} : null;
     });
     SharedPreferences.setMockInitialValues({
-      if (legacy)
+      if (saved)
         'nodes': jsonEncode([
-          {'id': 'old', 'name': '旧节点', 'outbound': bad},
+          {'id': 'v', 'name': '示例', 'outbound': vless},
         ]),
     });
     final state = await AppState.load();
@@ -52,10 +59,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    if (legacy) {
+    if (saved) {
       await tester.tap(find.byIcon(Icons.dns_rounded));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('编辑 旧节点'));
+      await tester.tap(find.byTooltip('编辑 示例'));
       await tester.pumpAndSettle();
     }
     return state;
@@ -66,7 +73,7 @@ void main() {
     await tester.tap(find.text('添加订阅或节点'));
     await tester.pumpAndSettle();
     final input = find.byType(TextField);
-    final raw = {...bad, 'server_port': 443, 'tag': '示例'};
+    final raw = {...noTls, 'tag': '示例'};
     await tester.enterText(input, jsonEncode(raw));
     await tester.tap(find.text('导入'));
     await tester.pumpAndSettle();
@@ -86,36 +93,27 @@ void main() {
     expect(state.nodes.single.name, '示例');
   });
 
-  testWidgets('旧坏节点能打开 JSON，修好后保留原 ID', (tester) async {
-    final state = await open(tester, legacy: true);
+  testWidgets('其他协议直接改 JSON: 写错时说明原因, 改好后保留原 ID, 也能删除', (tester) async {
+    final state = await open(tester, saved: true);
     final input = find.widgetWithText(TextField, 'JSON');
-    expect(input, findsOneWidget);
+    await tester.enterText(input, jsonEncode({...vless, 'server_port': '443'}));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('server_port 的类型有误'), findsOneWidget);
-    expect(state.nodes.single.outbound['server_port'], '443');
-    await tester.enterText(
-      input,
-      jsonEncode({
-        ...bad,
-        'server_port': 443,
-        'tls': {'enabled': true},
-      }),
-    );
+    expect(state.nodes.single.outbound['server_port'], 443);
+    await tester.enterText(input, jsonEncode({...vless, 'server_port': 8443}));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('编辑节点'), findsNothing);
-    expect(state.nodes.single.id, 'old');
-    expect(state.nodes.single.outbound['server_port'], 443);
-  });
+    expect(state.nodes.single.id, 'v');
+    expect(state.nodes.single.outbound['server_port'], 8443);
 
-  testWidgets('旧坏节点无需先修好就能删除', (tester) async {
-    final state = await open(tester, legacy: true);
+    await tester.tap(find.byTooltip('编辑 示例'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('删除节点'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
     expect(state.nodes, isEmpty);
-    expect(find.text('添加订阅或节点'), findsOneWidget);
   });
 }

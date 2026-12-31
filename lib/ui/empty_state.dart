@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'kite_shape.dart';
 import 'page_header.dart';
+import 'page_parts.dart';
 import 'soft_card.dart';
 import 'theme.dart';
 
@@ -30,12 +31,7 @@ class EmptyState extends StatelessWidget {
       SliverFillRemaining(
         hasScrollBody: false,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            8,
-            16,
-            16 + MediaQuery.paddingOf(context).bottom,
-          ),
+          padding: tabPadding(context),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -157,132 +153,83 @@ typedef _Scenery = ({Path cloud, Path far, Path near});
 
 final _Scenery _flyingScenery = (
   cloud: Path()
-    ..moveTo(52, 214)
-    ..lineTo(136, 214)
-    ..arcToPoint(
-      const Offset(136, 180),
-      radius: const Radius.circular(17),
-      clockwise: false,
+    ..addPath(
+      _cloud(52, 214, const [
+        (136, 214, 0),
+        (136, 180, 17),
+        (128, 180, 0),
+        (77, 174, 27),
+        (52, 180, 20),
+        (52, 214, 17),
+      ]),
+      Offset.zero,
     )
-    ..lineTo(128, 180)
-    ..arcToPoint(
-      const Offset(77, 174),
-      radius: const Radius.circular(27),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(52, 180),
-      radius: const Radius.circular(20),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(52, 214),
-      radius: const Radius.circular(17),
-      clockwise: false,
-    )
-    ..close()
-    ..moveTo(268, 424)
-    ..lineTo(338, 424)
-    ..arcToPoint(
-      const Offset(338, 396),
-      radius: const Radius.circular(14),
-      clockwise: false,
-    )
-    ..lineTo(332, 396)
-    ..arcToPoint(
-      const Offset(290, 391),
-      radius: const Radius.circular(22),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(268, 396),
-      radius: const Radius.circular(17),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(268, 424),
-      radius: const Radius.circular(14),
-      clockwise: false,
-    )
-    ..close(),
-  far: Path()
-    ..moveTo(0, 536)
+    ..addPath(
+      _cloud(268, 424, const [
+        (338, 424, 0),
+        (338, 396, 14),
+        (332, 396, 0),
+        (290, 391, 22),
+        (268, 396, 17),
+        (268, 424, 14),
+      ]),
+      Offset.zero,
+    ),
+  far: _hill(536)
     ..cubicTo(70, 478, 142, 478, 214, 516)
-    ..cubicTo(286, 554, 330, 540, 379, 492)
-    ..lineTo(379, 718)
-    ..lineTo(0, 718)
-    ..close(),
-  near: Path()
-    ..moveTo(0, 602)
+    ..cubicTo(286, 554, 330, 540, 379, 492),
+  near: _hill(602)
     ..cubicTo(92, 548, 176, 566, 250, 596)
-    ..cubicTo(324, 626, 346, 606, 379, 590)
-    ..lineTo(379, 718)
-    ..lineTo(0, 718)
-    ..close(),
+    ..cubicTo(324, 626, 346, 606, 379, 590),
 );
 
 final _Scenery _restingScenery = (
   cloud: Path()
-    ..moveTo(214, 254)
-    ..lineTo(312, 254)
-    ..arcToPoint(
-      const Offset(312, 216),
-      radius: const Radius.circular(19),
-      clockwise: false,
+    ..addPath(
+      _cloud(214, 254, const [
+        (312, 254, 0),
+        (312, 216, 19),
+        (303, 216, 0),
+        (245, 209, 30),
+        (216, 216, 23),
+        (214, 254, 19),
+      ]),
+      Offset.zero,
     )
-    ..lineTo(303, 216)
-    ..arcToPoint(
-      const Offset(245, 209),
-      radius: const Radius.circular(30),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(216, 216),
-      radius: const Radius.circular(23),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(214, 254),
-      radius: const Radius.circular(19),
-      clockwise: false,
-    )
-    ..close()
-    ..moveTo(54, 372)
-    ..lineTo(116, 372)
-    ..arcToPoint(
-      const Offset(116, 346),
-      radius: const Radius.circular(13),
-      clockwise: false,
-    )
-    ..lineTo(111, 346)
-    ..arcToPoint(
-      const Offset(73, 341),
-      radius: const Radius.circular(20),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(54, 346),
-      radius: const Radius.circular(16),
-      clockwise: false,
-    )
-    ..arcToPoint(
-      const Offset(54, 372),
-      radius: const Radius.circular(13),
-      clockwise: false,
-    )
-    ..close(),
-  far: Path()
-    ..moveTo(0, 492)
+    ..addPath(
+      _cloud(54, 372, const [
+        (116, 372, 0),
+        (116, 346, 13),
+        (111, 346, 0),
+        (73, 341, 20),
+        (54, 346, 16),
+        (54, 372, 13),
+      ]),
+      Offset.zero,
+    ),
+  far: _hill(492)
     ..cubicTo(60, 440, 130, 452, 210, 494)
-    ..cubicTo(290, 536, 320, 500, 379, 462)
-    ..lineTo(379, 718)
-    ..lineTo(0, 718)
-    ..close(),
-  near: Path()
-    ..moveTo(0, 590)
+    ..cubicTo(290, 536, 320, 500, 379, 462),
+  near: _hill(590)
     ..cubicTo(90, 575, 150, 540, 232, 548)
-    ..cubicTo(314, 556, 340, 590, 379, 604)
-    ..lineTo(379, 718)
-    ..lineTo(0, 718)
-    ..close(),
+    ..cubicTo(314, 556, 340, 590, 379, 604),
 );
+
+/// [steps] 依次是终点和圆弧半径, 半径为 0 时画直线.
+Path _cloud(double x, double y, List<(double, double, double)> steps) {
+  final path = Path()..moveTo(x, y);
+  for (final (x, y, radius) in steps) {
+    path.arcToPoint(
+      Offset(x, y),
+      radius: Radius.circular(radius),
+      clockwise: false,
+    );
+  }
+  return path..close();
+}
+
+/// 从画面底部右侧绕到左侧 [y] 处, 接着往右画山脊, 填充时自动闭合.
+Path _hill(double y) => Path()
+  ..moveTo(379, 718)
+  ..lineTo(0, 718)
+  ..lineTo(0, y);

@@ -1,4 +1,4 @@
-// 节点、订阅和选择一起保存。只有通过检查的数据才交给 VPN 控制器。
+// 节点、订阅和选择一起保存。新内容通过检查才保存，所以存下来的总能直接用。
 import 'dart:async';
 import 'dart:convert';
 
@@ -11,12 +11,6 @@ import '../config/singbox_config.dart';
 import '../config/subscription.dart';
 import '../core/subscription_client.dart';
 import 'daily.dart';
-
-/// 旧数据仍有问题。允许继续编辑，但不能覆盖上次能用的启动配置。
-class ConfigNotApplied implements Exception {
-  const ConfigNotApplied(this.reason);
-  final String reason;
-}
 
 /// 下载成功，但删除或恢复备份已经取消了原请求。
 class SubscriptionCancelled extends SubscriptionException {
@@ -52,8 +46,6 @@ class NodeStore {
   Set<String> get refreshing => {for (final key in _downloads.keys) ?key.id};
 
   Future<void> _editing = Future.value();
-  bool _checked = false;
-  String? _problem;
   int _restoreRevision = 0;
 
   Future<void> select(String id) {
@@ -64,20 +56,20 @@ class NodeStore {
 
   Future<void> importText(String text) {
     final added = parseNodes(text);
-    return _edit(() => _save([...nodes, ...added], added));
+    return _edit(() => _save([...nodes, ...added]));
   }
 
   Future<void> save(Node node) => _edit(() {
     final index = nodes.indexWhere((other) => other.id == node.id);
     final next = index < 0 ? [...nodes, node] : ([...nodes]..[index] = node);
-    return _save(next, [node]);
+    return _save(next);
   });
 
   Future<void> remove(String id) => _edit(
-    () => _save([
+    () => _persist([
       for (final node in nodes)
         if (node.id != id) node,
-    ], const []),
+    ]),
   );
 
   Future<int> addSubscription(Uri url) {
@@ -144,12 +136,11 @@ class NodeStore {
   }
 
   Future<void> removeSubscription(String id) => _edit(
-    () => _save(
+    () => _persist(
       [
         for (final node in nodes)
           if (node.subscriptionId != id) node,
       ],
-      const [],
       sources: [
         for (final source in subscriptions)
           if (source.id != id) source,
@@ -172,33 +163,26 @@ class NodeStore {
     }
     final old = nodes.where((node) => node.subscriptionId == id).toList();
     if (sameSubscriptionNodes(old, fresh)) return false;
-    final adopted = adoptNodes(subscriptionId: id, old: old, fresh: fresh);
-    return _save(
-      [
-        for (final node in nodes)
-          if (node.subscriptionId != id) node,
-        ...adopted,
-      ],
-      adopted,
-      sources: add == null ? null : [...subscriptions, add],
-    );
+    return _save([
+      for (final node in nodes)
+        if (node.subscriptionId != id) node,
+      ...adoptNodes(subscriptionId: id, old: old, fresh: fresh),
+    ], sources: add == null ? null : [...subscriptions, add]);
   }
 
-  // 首次校验与节点修改按顺序进行，两个测速请求不会同时检查同一份旧配置。
-  Future<T> _inOrder<T>(Future<T> Function() action) async {
+  // 逐个修改，后一次基于前一次的结果。
+  Future<void> _edit(Future<bool> Function() write) async {
     final previous = _editing;
     final done = Completer<void>();
     _editing = done.future;
+    final bool changed;
     try {
       await previous;
-      return await action();
+      changed = await write();
     } finally {
       done.complete();
     }
-  }
-
-  Future<void> _edit(Future<bool> Function() write) async {
-    if (await _inOrder(write)) await _apply();
+    if (changed) await _apply();
   }
 
   /// 一次性替换已校验的备份，复用编辑队列，避免旧下载覆盖刚恢复的节点。
@@ -214,33 +198,16 @@ class NodeStore {
         );
       });
 
-  Future<bool> _save(
-    List<Node> next,
-    List<Node> input, {
-    List<Subscription>? sources,
-  }) async {
-    String? problem;
-    if (next.isNotEmpty) {
-      try {
-        await _check(next);
-      } on FormatException catch (error) {
-        // 整份失败时才单独核对新输入，避免一个旧坏节点阻止用户修复其余节点。
-        if (input.length == next.length) rethrow;
-        if (input.isNotEmpty) await _check(input);
-        problem = error.message;
-      }
-    }
-    return _persist(next, sources: sources, problem: problem);
+  Future<bool> _save(List<Node> next, {List<Subscription>? sources}) async {
+    await _check(next);
+    return _persist(next, sources: sources);
   }
 
   Future<bool> _persist(
     List<Node> next, {
     List<Subscription>? sources,
     String? selection,
-    String? problem,
   }) async {
-    _checked = true;
-    _problem = problem;
     nodes = next;
     if (sources != null) subscriptions = sources;
     final previous = selected;
@@ -254,17 +221,4 @@ class NodeStore {
     await _prefs.setString('nodes', jsonEncode(nodes));
     return true;
   }
-
-  Future<void> ensureApplicable() => _inOrder(() async {
-    // 从本机加载的旧数据，首次实际使用时检查。
-    if (!_checked && nodes.isNotEmpty) {
-      try {
-        await _check(nodes);
-      } on FormatException catch (error) {
-        _problem = error.message;
-      }
-      _checked = true;
-    }
-    if (_problem case final reason?) throw ConfigNotApplied(reason);
-  });
 }

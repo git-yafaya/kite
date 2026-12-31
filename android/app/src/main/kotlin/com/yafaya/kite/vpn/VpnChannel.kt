@@ -30,9 +30,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private lateinit var flowChannel: EventChannel
     private val flows = FlowChannel()
     private var binding: ActivityPluginBinding? = null
-    private var statusListener: ((VpnStatus) -> Unit)? = null
-    private var autoListener: ((String?) -> Unit)? = null
-    private var trafficListener: ((TrafficSample) -> Unit)? = null
+    private var listener: VpnListener? = null
 
     // 等待用户授权时暂存的启动请求
     private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
@@ -142,8 +140,8 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     private fun launch(activity: Activity, call: MethodCall, result: MethodChannel.Result) {
         // 重载时不问, 免得拒绝过的人改一次设置就被问一次. 不等回答, 拒绝了也照常连接
         if (VpnState.status == VpnStatus.stopped) askForNotifications(activity)
-        VpnState.addListener(object : (VpnStatus) -> Unit {
-            override fun invoke(status: VpnStatus) {
+        VpnState.addListener(object : VpnListener {
+            override fun onStatus(status: VpnStatus) {
                 when (status) {
                     VpnStatus.started -> result.success(null)
                     VpnStatus.stopped -> {
@@ -167,36 +165,30 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-        events.success(VpnState.status.name)
-        val listener: (VpnStatus) -> Unit = { events.success(it.name) }
-        statusListener = listener
-        VpnState.addListener(listener)
-        val auto: (String?) -> Unit = { events.success(mapOf("auto" to it)) }
-        autoListener = auto
-        VpnState.addAutoListener(auto)
-        val traffic: (TrafficSample) -> Unit = { sample ->
-            events.success(mapOf(
+        val sender = object : VpnListener {
+            override fun onStatus(status: VpnStatus) = events.success(status.name)
+            override fun onAuto(id: String?) = events.success(mapOf("auto" to id))
+            override fun onTraffic(sample: TrafficSample) = events.success(mapOf(
                 "up" to sample.speed.up, "down" to sample.speed.down,
                 "totalUp" to sample.total.up, "totalDown" to sample.total.down,
             ))
         }
-        trafficListener = traffic
-        VpnState.addTrafficListener(traffic)
+        // 重开界面时先补上当前值
+        sender.onStatus(VpnState.status)
+        VpnState.autoId?.let(sender::onAuto)
+        VpnState.traffic?.let(sender::onTraffic)
+        listener = sender
+        VpnState.addListener(sender)
     }
 
     override fun onCancel(arguments: Any?) = stopListening()
 
     private fun stopListening() {
-        statusListener?.let(VpnState::removeListener)
-        statusListener = null
-        autoListener?.let(VpnState::removeAutoListener)
-        autoListener = null
-        trafficListener?.let(VpnState::removeTrafficListener)
-        trafficListener = null
+        listener?.let(VpnState::removeListener)
+        listener = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
-        binding.activity.upgradeSavedConfig()
         this.binding = binding
         binding.addActivityResultListener(this)
         binding.addOnSaveStateListener(this)

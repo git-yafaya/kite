@@ -7,7 +7,8 @@ import 'connect_card.dart';
 import 'labels.dart';
 import 'messages.dart';
 import 'page_header.dart';
-import 'sliding_selector.dart';
+import 'page_parts.dart';
+import 'selector_card.dart';
 import 'soft_card.dart';
 import 'speed_card.dart';
 import 'theme.dart';
@@ -28,12 +29,7 @@ class DashboardTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final started = state.status == VpnStatus.started;
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8,
-        16,
-        16 + MediaQuery.paddingOf(context).bottom,
-      ),
+      padding: tabPadding(context),
       children: [
         const PageHeader('Kite'),
         ConnectCard(
@@ -46,25 +42,17 @@ class DashboardTab extends StatelessWidget {
         _gap,
         _NodeCard(state: state, onTap: onOpenConfig),
         _gap,
-        SoftCard(
-          child: Column(
-            children: [
-              const CardHeader(icon: Icons.alt_route_rounded, label: '模式'),
-              const SizedBox(height: 14),
-              SlidingSelector(
-                options: const {
-                  RouteMode.rule: '规则',
-                  RouteMode.global: '全局',
-                  RouteMode.direct: '直连',
-                },
-                value: state.mode,
-                onChanged: (mode) => showVpnError(
-                  ScaffoldMessenger.of(context),
-                  state.setMode(mode),
-                ),
-              ),
-            ],
-          ),
+        SelectorCard(
+          icon: Icons.alt_route_rounded,
+          label: '模式',
+          options: const {
+            RouteMode.rule: '规则',
+            RouteMode.global: '全局',
+            RouteMode.direct: '直连',
+          },
+          value: state.mode,
+          onChanged: (mode) =>
+              showVpnError(ScaffoldMessenger.of(context), state.setMode(mode)),
         ),
         _gap,
         // 放在最后, 连上后出现时不会推动上面的卡片.

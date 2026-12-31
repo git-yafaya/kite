@@ -10,8 +10,8 @@ import '../state/app_state.dart';
 import 'card_group.dart';
 import 'dialogs.dart';
 import 'messages.dart';
-import 'sliding_selector.dart';
-import 'soft_card.dart';
+import 'page_parts.dart';
+import 'selector_card.dart';
 
 class NodePage extends StatefulWidget {
   const NodePage({super.key, required this.state, this.node});
@@ -28,49 +28,40 @@ class NodePage extends StatefulWidget {
 class _NodePageState extends State<NodePage> {
   late final Map<String, dynamic> _outbound =
       widget.node?.outbound ?? const {'type': 'hysteria2'};
-  late final Hysteria2Fields? _form = _readForm();
+  late final Hysteria2Fields? _form = _outbound['type'] == 'hysteria2'
+      ? Hysteria2Fields.fromOutbound(_outbound)
+      : null;
   bool get _isHysteria2 => _form != null;
   Hysteria2Fields get _initial => _form ?? const Hysteria2Fields();
   bool _saving = false;
   String? _error;
 
-  Hysteria2Fields? _readForm() {
-    if (_outbound['type'] != 'hysteria2') return null;
-    try {
-      return Hysteria2Fields.fromOutbound(_outbound);
-    } on FormatException {
-      // 旧版 JSON 编辑器可能保存过无法填入表单的字段。保留原文供修正或删除。
-      return null;
-    }
+  final _inputs = <TextEditingController>[];
+
+  /// 离开页面时一起释放.
+  TextEditingController _input(String? text) {
+    final controller = TextEditingController(text: text);
+    _inputs.add(controller);
+    return controller;
   }
 
-  late final _name = TextEditingController(text: widget.node?.name);
-  late final _server = TextEditingController(text: _initial.server);
-  late final _ports = TextEditingController(text: _initial.ports);
-  late final _password = TextEditingController(text: _initial.password);
-  late final _sni = TextEditingController(text: _initial.sni);
-  late final _obfsPassword = TextEditingController(text: _initial.obfsPassword);
-  late final _minPacket = TextEditingController(text: _initial.minPacketSize);
-  late final _maxPacket = TextEditingController(text: _initial.maxPacketSize);
-  late final _json = TextEditingController(
-    text: const JsonEncoder.withIndent('  ').convert(_outbound),
+  late final _name = _input(widget.node?.name);
+  late final _server = _input(_initial.server);
+  late final _ports = _input(_initial.ports);
+  late final _password = _input(_initial.password);
+  late final _sni = _input(_initial.sni);
+  late final _obfsPassword = _input(_initial.obfsPassword);
+  late final _minPacket = _input(_initial.minPacketSize);
+  late final _maxPacket = _input(_initial.maxPacketSize);
+  late final _json = _input(
+    const JsonEncoder.withIndent('  ').convert(_outbound),
   );
   late bool _insecure = _initial.insecure;
   late Obfs _obfs = _initial.obfs;
 
   @override
   void dispose() {
-    for (final controller in [
-      _name,
-      _server,
-      _ports,
-      _password,
-      _sni,
-      _obfsPassword,
-      _minPacket,
-      _maxPacket,
-      _json,
-    ]) {
+    for (final controller in _inputs) {
       controller.dispose();
     }
     super.dispose();
@@ -160,16 +151,7 @@ class _NodePageState extends State<NodePage> {
               if (_error case final error?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
+                  child: ErrorText(error),
                 ),
             ],
             const SizedBox(height: 12),
@@ -196,29 +178,22 @@ class _NodePageState extends State<NodePage> {
         _Field('SNI', _sni, keyboardType: TextInputType.url),
         SwitchListTile(
           title: const Text('跳过证书验证'),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           value: _insecure,
           onChanged: (value) => setState(() => _insecure = value),
         ),
       ],
     ),
     const SizedBox(height: 12),
-    SoftCard(
-      child: Column(
-        children: [
-          const CardHeader(icon: Icons.blur_on_rounded, label: '混淆'),
-          const SizedBox(height: 14),
-          SlidingSelector(
-            options: const {
-              Obfs.none: '无',
-              Obfs.salamander: 'Salamander',
-              Obfs.gecko: 'Gecko',
-            },
-            value: _obfs,
-            onChanged: (value) => setState(() => _obfs = value),
-          ),
-        ],
-      ),
+    SelectorCard(
+      icon: Icons.blur_on_rounded,
+      label: '混淆',
+      options: const {
+        Obfs.none: '无',
+        Obfs.salamander: 'Salamander',
+        Obfs.gecko: 'Gecko',
+      },
+      value: _obfs,
+      onChanged: (value) => setState(() => _obfs = value),
     ),
     if (_obfs != Obfs.none) ...[
       const SizedBox(height: 12),

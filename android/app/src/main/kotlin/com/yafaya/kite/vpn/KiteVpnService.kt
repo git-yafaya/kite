@@ -49,8 +49,6 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
             ACTION_START -> {
-                // 升级后可能先点磁贴，Flutter 还没有运行。
-                upgradeSavedConfig()
                 val saved = SavedConfig(filesDir)
                 startKernel(saved.config, saved.nodeNames)
             }
@@ -69,7 +67,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
             var server = commandServer
             try {
                 TestKernel.stop()
-                val json = parseLaunchConfig(config)
+                val json = JSONObject(config)
                 val clash = json.getJSONObject("experimental").getJSONObject("clash_api")
                 val previous = monitor?.finish(clash) ?: Bytes()
                 monitor?.close()

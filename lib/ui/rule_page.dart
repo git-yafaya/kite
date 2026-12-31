@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import 'card_group.dart';
 import 'dialogs.dart';
 import 'messages.dart';
+import 'page_parts.dart';
 import 'row_card.dart';
 
 class RulePage extends StatelessWidget {
@@ -59,9 +60,6 @@ class RulePage extends StatelessWidget {
                   children: [
                     SwitchListTile(
                       title: const Text('拦截广告'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                      ),
                       value: state.blockAds,
                       onChanged: (value) => showVpnError(
                         ScaffoldMessenger.of(context),
@@ -73,18 +71,9 @@ class RulePage extends StatelessWidget {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              sliver: SliverToBoxAdapter(
-                child: Text(
-                  '默认',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: muted,
-                  ),
-                ),
-              ),
+            const SliverPadding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+              sliver: SliverToBoxAdapter(child: SectionTitle('默认')),
             ),
             // 与 singbox_config.dart 里的分流规则一致.
             SliverRowCard(
@@ -94,11 +83,7 @@ class RulePage extends StatelessWidget {
                 row('其他', direct: false),
               ],
             ),
-            SliverPadding(
-              padding: EdgeInsets.only(
-                bottom: 16 + MediaQuery.paddingOf(context).bottom,
-              ),
-            ),
+            const SliverBottomGap(),
           ],
         ),
       ),

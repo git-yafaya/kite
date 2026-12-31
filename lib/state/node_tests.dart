@@ -64,7 +64,7 @@ class NodeTests {
     _changed();
     _Session? session;
     try {
-      // 首次校验也属于本次测速。等待时若已换节点或启停 VPN，就不再开临时内核。
+      // 等待时若已换节点或启停 VPN，就不再开临时内核。
       final (:nodes, :connected) = await _prepare();
       if (revision != _revision || nodes.isEmpty) return;
       if (results.isNotEmpty) {

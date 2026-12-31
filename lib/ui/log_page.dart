@@ -1,12 +1,12 @@
 // 日志页: 实时显示内核日志, 最新的在最上面, 可以复制. 只在页面打开且已连接时读取.
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'connected_stream.dart';
 import 'messages.dart';
+import 'page_parts.dart';
+import 'row_card.dart';
 import 'sliding_selector.dart';
-import 'theme.dart';
 
 /// 只留最近的这些条, 更早的丢掉.
 const logLimit = 500;
@@ -30,52 +30,42 @@ class LogPage extends StatefulWidget {
   State<LogPage> createState() => _LogPageState();
 }
 
-class _LogPageState extends State<LogPage> {
+class _LogPageState extends State<LogPage>
+    with ConnectedStream<LogPage, LogEntry> {
   final _scroll = ScrollController();
   final _entries = <_Entry>[];
 
   /// 往下翻时定格的内容, 免得新日志把正在看的顶走; 回到顶部后为 null.
   List<_Entry>? _held;
   LogLevel _minLevel = LogLevel.info;
-  StreamSubscription<LogEntry>? _subscription;
 
   @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(_holdWhileScrolled);
-    widget.state.addListener(_followStatus);
-    _followStatus();
-  }
+  AppState get source => widget.state;
 
   @override
-  void dispose() {
-    widget.state.removeListener(_followStatus);
-    _subscription?.cancel();
-    _scroll.dispose();
-    super.dispose();
-  }
+  Stream<LogEntry> open() => widget.state.logs();
 
-  void _followStatus() {
-    final connected = widget.state.status == VpnStatus.started;
-    if (connected == (_subscription != null)) return;
-    setState(() {
-      if (connected) {
-        _subscription = widget.state.logs().listen(_add);
-      } else {
-        _subscription!.cancel();
-        _subscription = null;
-      }
-    });
-  }
-
-  void _add(LogEntry log) => setState(() {
+  @override
+  void onData(LogEntry log) {
     _entries.insert(0, (
       time: DateTime.now(),
       level: log.level,
       message: log.message,
     ));
     if (_entries.length > logLimit) _entries.removeLast();
-  });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_holdWhileScrolled);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   void _holdWhileScrolled() {
     final scrolled = _scroll.offset > 0;
@@ -136,15 +126,7 @@ class _LogPageState extends State<LogPage> {
           ),
           Expanded(
             child: visible.isEmpty
-                ? Center(
-                    child: Text(
-                      _subscription == null ? '连接后可查看日志' : '暂无日志',
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
-                  )
+                ? EmptyText(connected ? '暂无日志' : '连接后可查看日志')
                 : _list(visible),
           ),
         ],
@@ -155,29 +137,14 @@ class _LogPageState extends State<LogPage> {
   Widget _list(List<_Entry> entries) => CustomScrollView(
     controller: _scroll,
     slivers: [
-      SliverPadding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          0,
-          16,
-          16 + MediaQuery.paddingOf(context).bottom,
-        ),
-        sliver: DecoratedSliver(
-          decoration: ShapeDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(cardRadius),
-            ),
-          ),
-          sliver: SliverPadding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            sliver: SliverList.builder(
-              itemCount: entries.length,
-              itemBuilder: (_, index) => _LogRow(entries[index]),
-            ),
-          ),
+      SliverCard(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        sliver: SliverList.builder(
+          itemCount: entries.length,
+          itemBuilder: (_, index) => _LogRow(entries[index]),
         ),
       ),
+      const SliverBottomGap(),
     ],
   );
 }

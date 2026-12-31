@@ -1,11 +1,11 @@
 // 流量去向页: 每个网址走的哪个节点还是直连, 新的在最上面, 点一下可以给它设规则. 只在页面打开且已连接时读取.
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'connected_stream.dart';
 import 'dialogs.dart';
 import 'labels.dart';
+import 'page_parts.dart';
 import 'row_card.dart';
 import 'search_field.dart';
 import 'sliding_selector.dart';
@@ -21,41 +21,23 @@ class FlowPage extends StatefulWidget {
   State<FlowPage> createState() => _FlowPageState();
 }
 
-class _FlowPageState extends State<FlowPage> {
+class _FlowPageState extends State<FlowPage>
+    with ConnectedStream<FlowPage, List<SiteFlow>> {
   List<SiteFlow> _flows = const [];
   _Filter _filter = _Filter.all;
   String _query = '';
-  StreamSubscription<List<SiteFlow>>? _subscription;
 
   @override
-  void initState() {
-    super.initState();
-    widget.state.addListener(_followStatus);
-    _followStatus();
-  }
+  AppState get source => widget.state;
 
   @override
-  void dispose() {
-    widget.state.removeListener(_followStatus);
-    _subscription?.cancel();
-    super.dispose();
-  }
+  Stream<List<SiteFlow>> open() => widget.state.flows();
 
-  void _followStatus() {
-    final connected = widget.state.status == VpnStatus.started;
-    if (connected == (_subscription != null)) return;
-    setState(() {
-      if (connected) {
-        _subscription = widget.state.flows().listen(
-          (flows) => setState(() => _flows = flows),
-        );
-      } else {
-        _subscription!.cancel();
-        _subscription = null;
-        _flows = const [];
-      }
-    });
-  }
+  @override
+  void onData(List<SiteFlow> flows) => _flows = flows;
+
+  @override
+  void onDisconnected() => _flows = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -99,29 +81,19 @@ class _FlowPageState extends State<FlowPage> {
           ),
           Expanded(
             child: visible.isEmpty
-                ? Center(
-                    child: Text(
-                      _subscription == null
-                          ? '连接后可查看流量去向'
-                          : _flows.isEmpty
-                          ? '暂无流量'
-                          : '没有符合的网址',
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                    ),
+                ? EmptyText(
+                    !connected
+                        ? '连接后可查看流量去向'
+                        : _flows.isEmpty
+                        ? '暂无流量'
+                        : '没有符合的网址',
                   )
                 : CustomScrollView(
                     slivers: [
                       SliverRowCard(
                         rows: [for (final flow in visible) _row(flow, colors)],
                       ),
-                      SliverPadding(
-                        padding: EdgeInsets.only(
-                          bottom: 16 + MediaQuery.paddingOf(context).bottom,
-                        ),
-                      ),
+                      const SliverBottomGap(),
                     ],
                   ),
           ),

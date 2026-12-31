@@ -1,7 +1,7 @@
 // 底部悬浮的胶囊导航, 选中背景在标签之间滑动.
 import 'package:material_ui/material_ui.dart';
 
-import 'theme.dart';
+import 'sliding_thumb.dart';
 
 class NavBar extends StatelessWidget {
   const NavBar({
@@ -47,24 +47,7 @@ class NavBar extends StatelessWidget {
               type: MaterialType.transparency,
               child: Stack(
                 children: [
-                  AnimatedAlign(
-                    duration: motionDuration(context),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment(index * 2 / (items.length - 1) - 1, 0),
-                    child: FractionallySizedBox(
-                      widthFactor: 1 / items.length,
-                      heightFactor: 1,
-                      child: Padding(
-                        padding: const EdgeInsets.all(5),
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: colors.primaryContainer,
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  SlidingThumb(index: index, count: items.length, inset: 5),
                   Row(
                     children: [
                       for (final (i, item) in items.indexed)

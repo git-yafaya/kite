@@ -19,8 +19,6 @@ Future<void> showVpnError(
   try {
     await action;
     if (done != null) _show(messenger, done);
-  } on ConfigNotApplied catch (error) {
-    _show(messenger, '配置未生效：${error.reason}');
   } on PlatformException catch (error) {
     _show(messenger, '连接失败：${error.message}');
   }
@@ -30,8 +28,6 @@ Future<void> showTestError(BuildContext context, Future<void> test) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     await test;
-  } on ConfigNotApplied catch (error) {
-    _show(messenger, '配置未生效：${error.reason}');
   } on PlatformException catch (error) {
     final reason =
         error.message?.contains('domain resolver not found: dns-remote') == true
@@ -68,8 +64,6 @@ Future<void> showExportResult(
 ) async {
   try {
     if (await export) _show(messenger, '备份已导出');
-  } on ConfigNotApplied catch (error) {
-    _show(messenger, '导出失败：${error.reason}');
   } on PlatformException catch (error) {
     _show(messenger, error.message!);
   }
@@ -98,8 +92,8 @@ Future<void> showRestoreResult(
   try {
     await restore;
     text = '备份已恢复';
-  } on ConfigNotApplied catch (error) {
-    text = '恢复失败：${error.reason}';
+  } on FormatException catch (error) {
+    text = '恢复失败：${error.message}';
   } on PlatformException catch (error) {
     text = '备份已恢复，但重新连接失败：${error.message}';
   }
@@ -121,8 +115,6 @@ Future<void> showSubscriptionResult(
     text = '更新订阅失败：${error.message}';
   } on FormatException catch (error) {
     text = '更新订阅失败：${error.message}';
-  } on ConfigNotApplied catch (error) {
-    text = '订阅已保存，配置未生效：${error.reason}';
   } on PlatformException catch (error) {
     text = '订阅已更新，但重新连接失败：${error.message}';
   }

@@ -9,20 +9,23 @@ import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
 
 /** 单独订阅可拿到打开页面时的活跃连接，后台的流量统计无需保留域名。 */
-internal class FlowChannel : EventChannel.StreamHandler {
+internal class FlowChannel : EventChannel.StreamHandler, VpnListener {
     private var session: FlowSession? = null
-    // 只复用亮屏采样的时机，流量去向仍独立统计直连和代理连接。
-    private val onSample: (TrafficSample) -> Unit = { session?.onSample() }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         session = FlowSession(events).also { it.start() }
-        VpnState.addTrafficListener(onSample)
+        VpnState.addListener(this)
     }
 
     override fun onCancel(arguments: Any?) {
-        VpnState.removeTrafficListener(onSample)
+        VpnState.removeListener(this)
         session?.close()
         session = null
+    }
+
+    // 只复用亮屏采样的时机，流量去向仍独立统计直连和代理连接。
+    override fun onTraffic(sample: TrafficSample) {
+        session?.publishLater()
     }
 }
 
@@ -52,7 +55,7 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
         kernelThread.execute { client.disconnect() }
     }
 
-    fun onSample() = kernelThread.execute(::publish)
+    fun publishLater() = kernelThread.execute(::publish)
 
     private fun publish() {
         if (closed || !batch.hasChanges) return

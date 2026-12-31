@@ -6,11 +6,12 @@ import 'theme.dart';
 
 const _rowRadius = 18.0;
 
-/// 只构建看得见的行, 项目再多也不卡.
-class SliverRowCard extends StatelessWidget {
-  const SliverRowCard({super.key, required this.rows});
+/// 底色随内容一起滚动的卡片, 只构建看得见的行, 项目再多也不卡.
+class SliverCard extends StatelessWidget {
+  const SliverCard({super.key, required this.padding, required this.sliver});
 
-  final List<RowItem> rows;
+  final EdgeInsets padding;
+  final Widget sliver;
 
   @override
   Widget build(BuildContext context) {
@@ -25,13 +26,22 @@ class SliverRowCard extends StatelessWidget {
           ),
           shadows: cardShadows(colors),
         ),
-        sliver: SliverPadding(
-          padding: const EdgeInsets.all(6),
-          sliver: SliverList.list(children: rows),
-        ),
+        sliver: SliverPadding(padding: padding, sliver: sliver),
       ),
     );
   }
+}
+
+class SliverRowCard extends StatelessWidget {
+  const SliverRowCard({super.key, required this.rows});
+
+  final List<RowItem> rows;
+
+  @override
+  Widget build(BuildContext context) => SliverCard(
+    padding: const EdgeInsets.all(6),
+    sliver: SliverList.list(children: rows),
+  );
 }
 
 class RowItem extends StatelessWidget {

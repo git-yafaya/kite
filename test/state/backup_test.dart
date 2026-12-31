@@ -104,23 +104,6 @@ void main() {
     });
   });
 
-  test('存量坏节点未修复前不导出无法使用的备份', () async {
-    final s = await load(source());
-    reject = true;
-    await expectLater(
-      s.exportBackup(),
-      throwsA(
-        isA<ConfigNotApplied>().having(
-          (e) => e.reason,
-          '指出出错节点',
-          contains('JP'),
-        ),
-      ),
-    );
-    expect(file, isNull);
-    expect(name, isNull);
-  });
-
   test('导出只包含可迁移设置，预览和取消都不修改数据', () async {
     final original = await load(source());
     expect(await original.exportBackup(), isTrue);
@@ -142,7 +125,7 @@ void main() {
     calls.clear();
     final preview = (await s.pickBackup())!;
     expect(preview.nodes.single.name, 'JP');
-    expect(preview.siteRules.single.site, 'example.com');
+    expect(preview.settings.siteRules.single.site, 'example.com');
     expect(s.nodes, isEmpty);
     expect(s.appearance.value, Appearance.system);
     cancelSave = true;
@@ -220,7 +203,7 @@ void main() {
     reject = true;
     await expectLater(
       s.restoreBackup((await s.pickBackup())!),
-      throwsA(isA<ConfigNotApplied>()),
+      throwsFormatException,
     );
     expect(calls.single.method, 'checkConfig');
     expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before);
@@ -335,68 +318,5 @@ void main() {
     final backup = (await state.pickBackup())!;
     expect(backup.nodes.map((n) => n.name), ['manual.example', 'new.example']);
     expect(backup.nodes.last.subscriptionId, current);
-  });
-
-  test('旧版混贴地址随备份保留，恢复与刷新均不向原服务器传出第二条链接', () async {
-    final server = await subscriptionServer();
-    var requests = 0;
-    server.listen((request) async {
-      requests++;
-      request.response.write(
-        base64.encode(utf8.encode('hy2://demo@new.example')),
-      );
-      await request.response.close();
-    });
-    final address = 'http://127.0.0.1:${server.port}/sub';
-    final joined = Uri.parse('$address\nhy2://fixture@other.example');
-    final original = await load({
-      ...source(),
-      'subscriptions': jsonEncode([
-        {'id': 'sub', 'url': joined.toString()},
-      ]),
-    });
-    expect(await original.exportBackup(), isTrue);
-    final target = await load({});
-    await target.restoreBackup((await target.pickBackup())!);
-    final stored = target.subscriptions.single;
-    expect(stored.url, joined);
-    calls.clear();
-    await expectLater(
-      target.refreshSubscription(stored),
-      throwsA(isA<SubscriptionException>()),
-    );
-    expect(requests, 0);
-    expect(calls, isEmpty);
-    expect(target.refreshing, isEmpty);
-    expect(target.selected, 'one');
-    expect(target.nodes.single.outbound['server'], 'node.example');
-    await target.removeSubscription(stored.id);
-    await target.addSubscription(Uri.parse(address));
-    expect(requests, 1);
-    expect(target.nodes.single.outbound['server'], 'new.example');
-  });
-
-  test('旧版同一地址的不同订阅可导出恢复，保留各自的节点和选中项', () async {
-    final prefs = source();
-    final first = (jsonDecode(prefs['nodes'] as String) as List).single;
-    prefs['subscriptions'] = jsonEncode([
-      {'id': 'sub', 'url': remote},
-      {'id': 'sub2', 'url': remote},
-    ]);
-    prefs['nodes'] = jsonEncode([
-      first,
-      {...first as Map, 'id': 'two', 'name': 'US', 'subscription': 'sub2'},
-    ]);
-    prefs['selected'] = 'two';
-    final original = await load(prefs);
-    expect(await original.exportBackup(), isTrue);
-    final target = await load({});
-    await target.restoreBackup((await target.pickBackup())!);
-    expect(target.subscriptions.map((s) => s.id), ['sub', 'sub2']);
-    expect(target.nodes.map((n) => n.subscriptionId), ['sub', 'sub2']);
-    expect(target.selected, 'two');
-    await target.removeSubscription('sub');
-    expect(target.nodes.single.id, 'two');
-    expect(target.subscriptions.single.id, 'sub2');
   });
 }

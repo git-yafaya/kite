@@ -21,20 +21,20 @@ class GeneralPage extends StatelessWidget {
         children: [
           CardGroup(
             children: [
-              _SwitchRow(
-                '开机后自动连接',
-                state.connectOnBoot,
-                state.setConnectOnBoot,
+              SwitchListTile(
+                title: const Text('开机后自动连接'),
+                value: state.connectOnBoot,
+                onChanged: state.setConnectOnBoot,
               ),
-              _SwitchRow(
-                '打开 Kite 时自动连接',
-                state.connectOnLaunch,
-                state.setConnectOnLaunch,
+              SwitchListTile(
+                title: const Text('打开 Kite 时自动连接'),
+                value: state.connectOnLaunch,
+                onChanged: state.setConnectOnLaunch,
               ),
-              _SwitchRow(
-                '从最近任务中隐藏',
-                state.hiddenFromRecents,
-                state.setHiddenFromRecents,
+              SwitchListTile(
+                title: const Text('从最近任务中隐藏'),
+                value: state.hiddenFromRecents,
+                onChanged: state.setHiddenFromRecents,
               ),
             ],
           ),
@@ -43,7 +43,6 @@ class GeneralPage extends StatelessWidget {
             children: [
               ListTile(
                 title: const Text('添加控制中心开关'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 trailing: const Icon(Icons.add_rounded),
                 onTap: () => showTileResult(
                   ScaffoldMessenger.of(context),
@@ -57,12 +56,10 @@ class GeneralPage extends StatelessWidget {
             children: [
               ListTile(
                 title: const Text('导出备份'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 onTap: () => _export(context),
               ),
               ListTile(
                 title: const Text('恢复备份'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 onTap: () => _restore(context),
               ),
             ],
@@ -85,20 +82,4 @@ class GeneralPage extends StatelessWidget {
     if (!await confirmRestore(context, backup)) return;
     await showRestoreResult(messenger, state.restoreBackup(backup));
   }
-}
-
-class _SwitchRow extends StatelessWidget {
-  const _SwitchRow(this.label, this.value, this.onChanged);
-
-  final String label;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => SwitchListTile(
-    title: Text(label),
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-    value: value,
-    onChanged: onChanged,
-  );
 }

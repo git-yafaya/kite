@@ -9,6 +9,7 @@ import 'dialogs.dart';
 import 'labels.dart';
 import 'messages.dart';
 import 'page_header.dart';
+import 'page_parts.dart';
 import 'row_card.dart';
 
 class ConfigTab extends StatelessWidget {
@@ -83,11 +84,7 @@ class ConfigTab extends StatelessWidget {
           ),
           SliverRowCard(rows: rowsOf(subscription.id)),
         ],
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: 16 + MediaQuery.paddingOf(context).bottom,
-          ),
-        ),
+        const SliverBottomGap(),
       ],
     );
   }
@@ -163,12 +160,7 @@ class _TestButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: running ? null : onPressed,
-    icon: running
-        ? const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          )
-        : Icon(icon),
+    icon: running ? const Spinner() : Icon(icon),
   );
 }
 
@@ -190,18 +182,7 @@ class _SubscriptionHeader extends StatelessWidget {
     return Row(
       children: [
         const SizedBox(width: 4),
-        Expanded(
-          child: Text(
-            subscription.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+        Expanded(child: SectionTitle(subscription.name)),
         IconButton(
           tooltip: '刷新订阅',
           onPressed: refreshing
@@ -211,10 +192,7 @@ class _SubscriptionHeader extends StatelessWidget {
                   state.refreshSubscription(subscription),
                 ),
           icon: refreshing
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const Spinner()
               : const Icon(Icons.refresh_rounded, size: 20),
         ),
         IconButton(

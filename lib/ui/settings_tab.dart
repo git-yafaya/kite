@@ -9,8 +9,9 @@ import 'general_page.dart';
 import 'labels.dart';
 import 'log_page.dart';
 import 'page_header.dart';
+import 'page_parts.dart';
 import 'rule_page.dart';
-import 'sliding_selector.dart';
+import 'selector_card.dart';
 import 'soft_card.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -20,12 +21,7 @@ class SettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: EdgeInsets.fromLTRB(
-      16,
-      8,
-      16,
-      16 + MediaQuery.paddingOf(context).bottom,
-    ),
+    padding: tabPadding(context),
     children: [
       const PageHeader('设置'),
       _LinkCard(
@@ -42,24 +38,18 @@ class SettingsTab extends StatelessWidget {
         page: RulePage(state: state),
       ),
       const SizedBox(height: 12),
-      SoftCard(
-        child: Column(
-          children: [
-            const CardHeader(icon: Icons.contrast_rounded, label: '外观'),
-            const SizedBox(height: 14),
-            ValueListenableBuilder(
-              valueListenable: state.appearance,
-              builder: (_, appearance, _) => SlidingSelector(
-                options: const {
-                  Appearance.system: '跟随系统',
-                  Appearance.light: '浅色',
-                  Appearance.dark: '深色',
-                },
-                value: appearance,
-                onChanged: state.setAppearance,
-              ),
-            ),
-          ],
+      ValueListenableBuilder(
+        valueListenable: state.appearance,
+        builder: (_, appearance, _) => SelectorCard(
+          icon: Icons.contrast_rounded,
+          label: '外观',
+          options: const {
+            Appearance.system: '跟随系统',
+            Appearance.light: '浅色',
+            Appearance.dark: '深色',
+          },
+          value: appearance,
+          onChanged: state.setAppearance,
         ),
       ),
       const SizedBox(height: 12),

@@ -7,6 +7,7 @@ import '../config/site_rule.dart';
 import '../config/subscription.dart';
 import '../state/app_state.dart';
 import 'messages.dart';
+import 'page_parts.dart';
 import 'sliding_selector.dart';
 import 'theme.dart';
 
@@ -68,7 +69,7 @@ Future<bool> confirmRestore(BuildContext context, Backup backup) => _confirm(
   context,
   title: '恢复备份？',
   text:
-      '备份中有 ${backup.nodes.length} 个节点、${backup.siteRules.length} 条规则。'
+      '备份中有 ${backup.nodes.length} 个节点、${backup.settings.siteRules.length} 条规则。'
       '恢复后会替换当前的节点、规则和设置。',
   action: '恢复',
 );
@@ -172,8 +173,6 @@ class _ImportDialogState extends State<_ImportDialog> {
       error = e.message;
     } on PlatformException {
       // 节点已经存好, 只是重新连接失败, 交给下面统一提示.
-    } on ConfigNotApplied {
-      // 旧节点还需修复，订阅已保存。
     }
     if (mounted && ModalRoute.isCurrentOf(context) == true) {
       if (error != null) {
@@ -372,16 +371,7 @@ class _FormDialog extends StatelessWidget {
               if (error case final error?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
+                  child: ErrorText(error),
                 ),
               if (options case final options?) ...[
                 const SizedBox(height: 12),

@@ -7,7 +7,20 @@ import android.os.Looper
 /** 名称与 Dart 侧 VpnStatus 一致. */
 enum class VpnStatus { stopped, starting, started, stopping }
 
-object VpnState {
+/** 只实现关心的事件. 注册时不补发, 要当前值就直接读 [VpnState]. */
+internal interface VpnListener {
+    fun onStatus(status: VpnStatus) {}
+
+    /** 当前节点的显示名变了. 和状态分开, 免得被当成状态变化. */
+    fun onNode() {}
+
+    /** 自动组换了节点. */
+    fun onAuto(id: String?) {}
+
+    fun onTraffic(sample: TrafficSample) {}
+}
+
+internal object VpnState {
     var status = VpnStatus.stopped
         private set
 
@@ -19,15 +32,11 @@ object VpnState {
     var node: String? = null
         private set
 
-    /** 节点名变化时通知. 只有控制中心的开关用, 和状态分开, 免得被当成状态变化. */
-    var onNodeChange: (() -> Unit)? = null
-
     var autoId: String? = null
         private set
-    private val autoListeners = mutableListOf<(String?) -> Unit>()
-    private val trafficListeners = mutableListOf<(TrafficSample) -> Unit>()
-    private var traffic: TrafficSample? = null
-    private val listeners = mutableListOf<(VpnStatus) -> Unit>()
+    var traffic: TrafficSample? = null
+        private set
+    private val listeners = mutableListOf<VpnListener>()
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
     /** 可在任意线程调用, 切到主线程后更新并通知. */
@@ -35,7 +44,7 @@ object VpnState {
         main.post { publish(status, error) }
     }
 
-    internal fun publish(status: VpnStatus, error: String? = null) {
+    fun publish(status: VpnStatus, error: String? = null) {
         // 通知断开或 onRevoke 可以赶在重载完成之前。旧启动结果不能解锁下一次重载。
         if (this.status == VpnStatus.stopping && status == VpnStatus.started) return
         this.status = status
@@ -45,7 +54,7 @@ object VpnState {
             autoId = null
             traffic = null
         }
-        listeners.toList().forEach { it(status) }
+        notify { onStatus(status) }
     }
 
     fun postGroup(name: String, selectedAutoId: String?) {
@@ -54,46 +63,31 @@ object VpnState {
             // 即使通知标题相同，同名节点的选择也可能已经改变。
             if (autoId != selectedAutoId) {
                 autoId = selectedAutoId
-                autoListeners.toList().forEach { it(selectedAutoId) }
+                notify { onAuto(selectedAutoId) }
             }
             if (node != name) {
                 node = name
-                onNodeChange?.invoke()
+                notify { onNode() }
             }
         }
     }
 
-    fun addAutoListener(listener: (String?) -> Unit) {
-        autoListeners += listener
-        autoId?.let(listener)
-    }
-
-    fun removeAutoListener(listener: (String?) -> Unit) {
-        autoListeners -= listener
-    }
-
-    internal fun postTraffic(sample: TrafficSample) {
+    fun postTraffic(sample: TrafficSample) {
         main.post {
             if (status != VpnStatus.started) return@post
             traffic = sample
-            trafficListeners.toList().forEach { it(sample) }
+            notify { onTraffic(sample) }
         }
     }
 
-    internal fun addTrafficListener(listener: (TrafficSample) -> Unit) {
-        trafficListeners += listener
-        traffic?.let(listener)
-    }
-
-    internal fun removeTrafficListener(listener: (TrafficSample) -> Unit) {
-        trafficListeners -= listener
-    }
-
-    fun addListener(listener: (VpnStatus) -> Unit) {
+    fun addListener(listener: VpnListener) {
         listeners += listener
     }
 
-    fun removeListener(listener: (VpnStatus) -> Unit) {
+    fun removeListener(listener: VpnListener) {
         listeners -= listener
     }
+
+    // 监听者可能在回调里注销自己
+    private fun notify(event: VpnListener.() -> Unit) = listeners.toList().forEach(event)
 }

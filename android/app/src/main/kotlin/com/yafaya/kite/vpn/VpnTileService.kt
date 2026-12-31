@@ -10,18 +10,17 @@ import android.service.quicksettings.TileService
 import com.yafaya.kite.MainActivity
 
 class VpnTileService : TileService() {
-    private val statusListener: (VpnStatus) -> Unit = { render(it) }
+    private val listener = object : VpnListener {
+        override fun onStatus(status: VpnStatus) = render(status)
+        override fun onNode() = render(VpnState.status)
+    }
 
     override fun onStartListening() {
         render(VpnState.status)
-        VpnState.addListener(statusListener)
-        VpnState.onNodeChange = { render(VpnState.status) }
+        VpnState.addListener(listener)
     }
 
-    override fun onStopListening() {
-        VpnState.removeListener(statusListener)
-        VpnState.onNodeChange = null
-    }
+    override fun onStopListening() = VpnState.removeListener(listener)
 
     override fun onClick() {
         when (VpnState.status) {

@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../config/singbox_config.dart';
 import '../state/app_state.dart';
 import 'messages.dart';
+import 'page_parts.dart';
+import 'row_card.dart';
 import 'search_field.dart';
 import 'sliding_selector.dart';
-import 'theme.dart';
 
 class AppScopePage extends StatefulWidget {
   const AppScopePage({super.key, required this.state});
@@ -121,67 +122,30 @@ class _AppScopePageState extends State<AppScopePage> {
         ..._group(null, matchingUser),
         ..._group('系统应用', matchingSystem),
         if (matchingUser.isEmpty && matchingSystem.isEmpty)
-          SliverPadding(
-            padding: const EdgeInsets.only(top: 48),
-            sliver: SliverToBoxAdapter(
-              child: Center(
-                child: Text(
-                  '没有符合的应用',
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
+          const SliverPadding(
+            padding: EdgeInsets.only(top: 48),
+            sliver: SliverToBoxAdapter(child: EmptyText('没有符合的应用')),
           ),
-        SliverPadding(
-          padding: EdgeInsets.only(
-            bottom: 16 + MediaQuery.paddingOf(context).bottom,
-          ),
-        ),
+        const SliverBottomGap(),
       ],
     );
   }
 
-  List<Widget> _group(String? title, List<InstalledApp> apps) {
-    if (apps.isEmpty) return const [];
-    final colors = Theme.of(context).colorScheme;
-    return [
-      if (title != null)
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          sliver: SliverToBoxAdapter(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
+  List<Widget> _group(String? title, List<InstalledApp> apps) => [
+    if (title != null && apps.isNotEmpty)
       SliverPadding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        sliver: DecoratedSliver(
-          decoration: ShapeDecoration(
-            color: colors.surfaceContainer,
-            shape: RoundedSuperellipseBorder(
-              borderRadius: BorderRadius.circular(cardRadius),
-            ),
-          ),
-          sliver: SliverPadding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            sliver: SliverList.builder(
-              itemCount: apps.length,
-              itemBuilder: (_, index) => _row(apps[index]),
-            ),
-          ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        sliver: SliverToBoxAdapter(child: SectionTitle(title)),
+      ),
+    if (apps.isNotEmpty)
+      SliverCard(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        sliver: SliverList.builder(
+          itemCount: apps.length,
+          itemBuilder: (_, index) => _row(apps[index]),
         ),
       ),
-    ];
-  }
+  ];
 
   Widget _row(InstalledApp app) => Material(
     type: MaterialType.transparency,

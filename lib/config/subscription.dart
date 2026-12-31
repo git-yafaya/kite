@@ -66,7 +66,7 @@ bool validSubscriptionPort(Uri url) => validPort(url.port);
   return (nodes: nodes, skipped: skipped);
 }
 
-// 不同版本的 JSON 字段顺序可能不同。比较名称和出站内容，保留数组的顺序。
+// 比较名称和出站内容，不看字段顺序，但看数组的顺序。
 const _contentEquality = DeepCollectionEquality();
 List<Object> _content(Node node) => [node.name, node.outbound];
 

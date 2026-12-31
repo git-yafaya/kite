@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/config/appearance.dart';
 import 'package:kite/config/backup.dart';
 import 'package:kite/config/node.dart';
+import 'package:kite/config/settings.dart';
 import 'package:kite/config/singbox_config.dart';
 import 'package:kite/config/site_rule.dart';
 import 'package:kite/config/subscription.dart';
@@ -49,18 +50,20 @@ void main() {
       ),
     ],
     selected: 'b2',
-    mode: RouteMode.global,
-    appScope: AppScope.exclude,
-    scopedApps: {'org.example.test', 'com.android.chrome'},
-    siteRules: const [
-      SiteRule(site: 'a.example', direct: true),
-      SiteRule(site: '192.0.2.11', direct: false),
-    ],
-    blockAds: true,
-    appearance: Appearance.dark,
-    connectOnBoot: false,
-    connectOnLaunch: true,
-    hiddenFromRecents: true,
+    settings: Settings(
+      mode: RouteMode.global,
+      appScope: AppScope.exclude,
+      scopedApps: {'org.example.test', 'com.android.chrome'},
+      siteRules: const [
+        SiteRule(site: 'a.example', direct: true),
+        SiteRule(site: '192.0.2.11', direct: false),
+      ],
+      blockAds: true,
+      appearance: Appearance.dark,
+      connectOnBoot: false,
+      connectOnLaunch: true,
+      hiddenFromRecents: true,
+    ),
   );
   Map<String, dynamic> data() =>
       jsonDecode(jsonEncode(backup)) as Map<String, dynamic>;
@@ -72,18 +75,6 @@ void main() {
     expect(decoded.nodes.first.outbound['detour'], 'direct');
     expect(decoded.selected, 'b2');
     expect(decoded.subscriptions.single.url.query, 'code=fixture');
-  });
-
-  test('旧版空白名称在加载和恢复时取出站服务器，保留 ID 和归属', () {
-    final value = data();
-    final row = value['nodes'][1] as Map<String, dynamic>;
-    row['name'] = '   ';
-    expect(Node.fromJson(row).name, 'b.example');
-    final decoded = Backup.decode(jsonEncode(value));
-    expect(decoded.nodes.last.name, 'b.example');
-    expect(decoded.nodes.last.subscriptionId, 's1');
-    expect(decoded.selected, decoded.nodes.last.id);
-    expect(Backup.decode(jsonEncode(decoded)).nodes.last.name, 'b.example');
   });
 
   test('找不到原选择时恢复为自动，空列表也是有效配置', () {

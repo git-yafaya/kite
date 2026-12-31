@@ -5,7 +5,6 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/appearance.dart';
@@ -14,6 +13,7 @@ import '../config/config_error.dart';
 import '../config/domestic_apps.dart';
 import '../config/node.dart';
 import '../config/node_parser.dart';
+import '../config/settings.dart';
 import '../config/singbox_config.dart';
 import '../config/site_rule.dart';
 import '../config/subscription.dart';
@@ -24,10 +24,11 @@ import '../core/installed_apps.dart';
 import '../core/release_client.dart';
 import '../core/system_channel.dart';
 import '../core/vpn_channel.dart';
-import 'daily.dart';
 import 'flow_log.dart';
 import 'node_store.dart';
 import 'node_tests.dart';
+import 'settings_store.dart';
+import 'updates.dart';
 import 'vpn_controller.dart';
 
 export '../config/appearance.dart' show Appearance;
@@ -40,51 +41,20 @@ export '../core/subscription_client.dart' show SubscriptionException;
 export '../core/system_channel.dart' show TileResult;
 export '../core/vpn_channel.dart' show Traffic, VpnStatus;
 export 'flow_log.dart' show DirectReason, SiteFlow;
-export 'node_store.dart' show ConfigNotApplied, SubscriptionCancelled;
+export 'node_store.dart' show SubscriptionCancelled;
 
 /// 网速曲线保留的点数, 内核每秒推送一次.
 const trafficHistoryLength = 60;
 
 const _clashAddress = '127.0.0.1:9797';
-const _modeKey = 'mode';
-const _appScopeKey = 'app_scope';
-const _scopedAppsKey = 'scoped_apps';
-const _siteRulesKey = 'site_rules';
-const _blockAdsKey = 'block_ads';
 const _domesticExcludedKey = 'domestic_apps_excluded';
-const _appearanceKey = 'appearance';
-const _connectOnBootKey = 'connect_on_boot';
-const _connectOnLaunchKey = 'connect_on_launch';
-const _hiddenFromRecentsKey = 'hidden_from_recents';
 const _secretKey = 'clash_secret';
-const _releaseKey = 'latest_release';
-const _releaseCheckedKey = 'release_checked_at';
 
 const Traffic _noTraffic = (up: 0, down: 0);
 
 class AppState extends ChangeNotifier {
   AppState._(this._prefs, this._vpn, this._api)
-    : _mode = RouteMode.values.byName(
-        _prefs.getString(_modeKey) ?? RouteMode.rule.name,
-      ),
-      _appScope = AppScope.values.byName(
-        _prefs.getString(_appScopeKey) ?? AppScope.all.name,
-      ),
-      _scopedApps = {...?_prefs.getStringList(_scopedAppsKey)},
-      _siteRules = [
-        for (final json
-            in jsonDecode(_prefs.getString(_siteRulesKey) ?? '[]') as List)
-          SiteRule.fromJson(json as Map<String, dynamic>),
-      ],
-      _blockAds = _prefs.getBool(_blockAdsKey) ?? false,
-      _connectOnBoot = _prefs.getBool(_connectOnBootKey) ?? false,
-      _connectOnLaunch = _prefs.getBool(_connectOnLaunchKey) ?? false,
-      _hiddenFromRecents = _prefs.getBool(_hiddenFromRecentsKey) ?? false,
-      _appearance = ValueNotifier(
-        Appearance.values.byName(
-          _prefs.getString(_appearanceKey) ?? Appearance.system.name,
-        ),
-      ) {
+    : _settings = loadSettings(_prefs) {
     _statusSubscription = _vpn.events.listen(_onEvent);
   }
 
@@ -100,14 +70,11 @@ class AppState extends ChangeNotifier {
     final api = ClashApi(address: _clashAddress, secret: secret);
     final state = AppState._(prefs, VpnChannel(), api);
     // 清空应用数据会删掉偏好，但系统可能仍启用开机接收器。缺省的关闭也要同步。
-    await state._system.setConnectOnBoot(state._connectOnBoot);
-    if (state._hiddenFromRecents) {
+    await state._system.setConnectOnBoot(state.connectOnBoot);
+    if (state.hiddenFromRecents) {
       await state._system.setHiddenFromRecents(true);
     }
-    // 一天内不重复检查，重开后沿用上次的结果。已经升级过则不再提示。
-    if (prefs.getString(_releaseKey) case final body?) {
-      state._availableUpdate = parseRelease(body, (await state.versions).app);
-    }
+    await state._updates.restore();
     return state;
   }
 
@@ -121,18 +88,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     return _controller.apply(VpnChange.reload);
   });
-  RouteMode _mode;
   final _installedApps = InstalledApps();
   final _system = SystemChannel();
   final _backupFiles = BackupChannel();
-  AppScope _appScope;
-  Set<String> _scopedApps;
-  List<SiteRule> _siteRules;
-  bool _blockAds;
-  bool _connectOnBoot;
-  bool _connectOnLaunch;
-  bool _hiddenFromRecents;
-  final ValueNotifier<Appearance> _appearance;
+  late final _updates = Updates(
+    _prefs,
+    () async => (await versions).app,
+    notifyListeners,
+  );
+  Settings _settings;
   late final _controller = VpnController(_vpn, _api, _launchConfig);
 
   late final _tests = NodeTests(_api, _vpn, notifyListeners, _prepareTest);
@@ -150,43 +114,34 @@ class AppState extends ChangeNotifier {
 
   /// 选中的节点 id, 或 [autoTag].
   String get selected => _store.selected;
-  RouteMode get mode => _mode;
   VpnStatus get status => _controller.status;
 
-  AppScope get appScope => _appScope;
+  RouteMode get mode => _settings.mode;
+  AppScope get appScope => _settings.appScope;
+  Set<String> get scopedApps => _settings.scopedApps;
+  List<SiteRule> get siteRules => _settings.siteRules;
+  bool get blockAds => _settings.blockAds;
+  bool get connectOnBoot => _settings.connectOnBoot;
+  bool get connectOnLaunch => _settings.connectOnLaunch;
+  bool get hiddenFromRecents => _settings.hiddenFromRecents;
 
-  /// [appScope] 针对的应用包名.
-  Set<String> get scopedApps => _scopedApps;
-
-  /// 自己指定的规则, 新加的在前.
-  List<SiteRule> get siteRules => _siteRules;
-
-  /// 是否拦截广告, 只在规则模式下生效.
-  bool get blockAds => _blockAds;
-
-  bool get connectOnBoot => _connectOnBoot;
-  bool get connectOnLaunch => _connectOnLaunch;
-  bool get hiddenFromRecents => _hiddenFromRecents;
-
-  /// 单独通知, 免得每秒的网速更新连带重建整个 App.
+  /// 单独通知, 免得测延迟等更新连带重建整个 App.
   ValueListenable<Appearance> get appearance => _appearance;
+  late final _appearance = ValueNotifier(_settings.appearance);
 
   /// App 和内核的版本号.
   late final Future<({String app, String core})> versions = _vpn.versions();
 
-  AppRelease? _availableUpdate;
-  AppRelease? get availableUpdate => _availableUpdate;
+  AppRelease? get availableUpdate => _updates.available;
+  ValueListenable<int?> get updateProgress => _updates.progress;
+  Future<void> checkForUpdate() => _updates.check();
 
-  Future<void> checkForUpdate() async {
-    final (:body, :release) = await checkRelease((await versions).app);
-    _availableUpdate = release;
-    notifyListeners();
-    await _prefs.setString(_releaseKey, body);
-    await _prefs.setInt(
-      _releaseCheckedKey,
-      DateTime.now().millisecondsSinceEpoch,
-    );
-  }
+  /// 下载 [availableUpdate] 并打开系统的安装界面.
+  Future<void> installUpdate() => _updates.install((apk) async {
+    // 下载可能要走代理，所以下完才断开。连着 VPN 覆盖安装，网络可能无法恢复。
+    if (status == VpnStatus.started) await disconnect();
+    await _system.installApk(apk);
+  });
 
   bool _refreshingDaily = false;
 
@@ -195,57 +150,14 @@ class AppState extends ChangeNotifier {
     if (_refreshingDaily) return;
     _refreshingDaily = true;
     try {
-      await Future.wait([
-        _store.refreshDue(),
-        if (dueDaily(_prefs.getInt(_releaseCheckedKey))) _checkQuietly(),
-      ]);
+      await Future.wait([_store.refreshDue(), _updates.checkDue()]);
     } finally {
       _refreshingDaily = false;
     }
   }
 
-  Future<void> _checkQuietly() async {
-    try {
-      await checkForUpdate();
-    } on UpdateException {
-      // 用户没有主动操作，不打扰，下次打开再试。手动检查会显示原因。
-    }
-  }
-
   /// 随包附带的历次更新公告 (Markdown).
   late final Future<String> notice = rootBundle.loadString('NOTICE.md');
-
-  /// 安装包的下载百分比, 没在更新时为 null.
-  final _updateProgress = ValueNotifier<int?>(null);
-  ValueListenable<int?> get updateProgress => _updateProgress;
-
-  /// 下载 [availableUpdate] 并打开系统的安装界面.
-  Future<void> installUpdate() async {
-    _updateProgress.value = 0;
-    try {
-      final apk = await downloadRelease(
-        _availableUpdate!,
-        (percent) => _updateProgress.value = percent,
-      );
-      await _foreground();
-      // 下载可能要走代理，所以下完才断开。连着 VPN 覆盖安装，网络可能无法恢复。
-      if (status == VpnStatus.started) await disconnect();
-      await _system.installApk(apk.path);
-    } finally {
-      _updateProgress.value = null;
-    }
-  }
-
-  /// 系统不允许从后台打开安装界面, 等用户回到 Kite 再继续.
-  Future<void> _foreground() async {
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      return;
-    }
-    final resumed = Completer<void>();
-    final listener = AppLifecycleListener(onResume: resumed.complete);
-    await resumed.future;
-    listener.dispose();
-  }
 
   /// 网速只通知流量卡片，节点列表和设置页不用跟着重建。
   ValueListenable<({List<Traffic> history, Traffic total})> get traffic =>
@@ -271,49 +183,52 @@ class AppState extends ChangeNotifier {
     await _controller.statusKnown;
     await _excludeDomesticApps();
     if (nodes.isEmpty) return;
-    final connecting = _connectOnLaunch && status == VpnStatus.stopped;
+    final connecting = connectOnLaunch && status == VpnStatus.stopped;
     await _controller.apply(connecting ? VpnChange.connect : VpnChange.save);
   }
 
   /// 只做一次, 之后名单由用户决定. "仅选中" 本来就只有挑过的应用经过 VPN.
   Future<void> _excludeDomesticApps() async {
     if (_prefs.getBool(_domesticExcludedKey) ?? false) return;
-    if (_appScope != AppScope.include) {
+    if (appScope != AppScope.include) {
       final domestic = {
         for (final app in await installedApps())
           if (isDomesticApp(app.package)) app.package,
       };
       if (domestic.isNotEmpty) {
         // "全部" 下留着的名单可能是以前 "仅选中" 用的, 不能当成要排除的.
-        final excluded = _appScope == AppScope.exclude
-            ? _scopedApps
+        final excluded = appScope == AppScope.exclude
+            ? scopedApps
             : const <String>{};
-        _appScope = AppScope.exclude;
-        _scopedApps = {...excluded, ...domestic};
-        notifyListeners();
-        await _prefs.setString(_appScopeKey, _appScope.name);
-        await _prefs.setStringList(_scopedAppsKey, [..._scopedApps]);
+        await _change(
+          _settings.copyWith(
+            appScope: AppScope.exclude,
+            scopedApps: {...excluded, ...domestic},
+          ),
+        );
       }
     }
     await _prefs.setBool(_domesticExcludedKey, true);
   }
 
-  Map<String, dynamic> _config(List<Node> candidates, {Backup? backup}) =>
-      buildConfig(
-        nodes: candidates,
-        selected:
-            backup?.selected ??
-            (candidates.any((n) => n.id == selected) ? selected : autoTag),
-        mode: backup?.mode ?? _mode,
-        clashAddress: _clashAddress,
-        clashSecret: _api.secret,
-        appScope: backup?.appScope ?? _appScope,
-        scopedApps: backup?.scopedApps ?? _scopedApps,
-        siteRules: backup?.siteRules ?? _siteRules,
-        blockAds: backup?.blockAds ?? _blockAds,
-      );
+  Map<String, dynamic> _config(
+    List<Node> nodes,
+    String selected,
+    Settings settings,
+  ) => buildConfig(
+    nodes: nodes,
+    selected: nodes.any((node) => node.id == selected) ? selected : autoTag,
+    mode: settings.mode,
+    clashAddress: _clashAddress,
+    clashSecret: _api.secret,
+    appScope: settings.appScope,
+    scopedApps: settings.scopedApps,
+    siteRules: settings.siteRules,
+    blockAds: settings.blockAds,
+  );
 
-  Future<void> _checkNodes(List<Node> candidates, {Backup? backup}) async {
+  /// 恢复 [backup] 时, 连同里面的选择和设置一起检查.
+  Future<void> _checkNodes(List<Node> candidates, [Backup? backup]) async {
     for (final node in candidates) {
       try {
         checkNodeFields(node.outbound);
@@ -321,7 +236,11 @@ class AppState extends ChangeNotifier {
         throw FormatException('节点「${node.name}」：${error.message}');
       }
     }
-    final config = _config(candidates, backup: backup);
+    final config = _config(
+      candidates,
+      backup?.selected ?? selected,
+      backup?.settings ?? _settings,
+    );
     try {
       await _vpn.checkConfig(jsonEncode(config));
     } on FormatException catch (error) {
@@ -336,39 +255,27 @@ class AppState extends ChangeNotifier {
   }
 
   Future<LaunchConfig?> _launchConfig() async {
-    await _store.ensureApplicable();
     if (nodes.isEmpty) return null;
     return (
-      json: jsonEncode(_config(nodes)),
+      json: jsonEncode(_config(nodes, selected, _settings)),
       names: {for (final node in nodes) node.id: node.name},
-      mode: _mode,
+      mode: mode,
       selected: selected,
     );
   }
 
   Future<void> disconnect() => _vpn.stop();
 
-  Future<bool> exportBackup() async {
-    await _store.ensureApplicable();
-    return _backupFiles.save(
-      jsonEncode(
-        Backup(
-          nodes: nodes,
-          subscriptions: subscriptions,
-          selected: selected,
-          mode: _mode,
-          appScope: _appScope,
-          scopedApps: _scopedApps,
-          siteRules: _siteRules,
-          blockAds: _blockAds,
-          appearance: _appearance.value,
-          connectOnBoot: _connectOnBoot,
-          connectOnLaunch: _connectOnLaunch,
-          hiddenFromRecents: _hiddenFromRecents,
-        ),
+  Future<bool> exportBackup() => _backupFiles.save(
+    jsonEncode(
+      Backup(
+        nodes: nodes,
+        subscriptions: subscriptions,
+        selected: selected,
+        settings: _settings,
       ),
-    );
-  }
+    ),
+  );
 
   /// 预览只读取数据，用户确认后才调用 restoreBackup。
   Future<Backup?> pickBackup() async {
@@ -378,40 +285,27 @@ class AppState extends ChangeNotifier {
 
   Future<void> restoreBackup(Backup backup) async {
     if (backup.nodes.isNotEmpty) {
-      try {
-        await _checkNodes(backup.nodes, backup: backup);
-      } on FormatException catch (error) {
-        throw ConfigNotApplied(error.message);
-      }
+      await _checkNodes(backup.nodes, backup);
     }
     await _store.restore(backup, () async {
-      // 不逐个调用设置方法，以免提前通知界面或用半份配置重载。
-      await Future.wait([
-        _system.setConnectOnBoot(backup.connectOnBoot),
-        _system.setHiddenFromRecents(backup.hiddenFromRecents),
-      ]);
-      await Future.wait([
-        _prefs.setString(_modeKey, backup.mode.name),
-        _prefs.setString(_appScopeKey, backup.appScope.name),
-        _prefs.setStringList(_scopedAppsKey, backup.scopedApps.toList()),
-        _prefs.setString(_siteRulesKey, jsonEncode(backup.siteRules)),
-        _prefs.setBool(_blockAdsKey, backup.blockAds),
-        _prefs.setString(_appearanceKey, backup.appearance.name),
-        _prefs.setBool(_connectOnBootKey, backup.connectOnBoot),
-        _prefs.setBool(_connectOnLaunchKey, backup.connectOnLaunch),
-        _prefs.setBool(_hiddenFromRecentsKey, backup.hiddenFromRecents),
-      ]);
-      _mode = backup.mode;
-      _appScope = backup.appScope;
-      _scopedApps = backup.scopedApps;
-      _siteRules = backup.siteRules;
-      _blockAds = backup.blockAds;
-      _connectOnBoot = backup.connectOnBoot;
-      _connectOnLaunch = backup.connectOnLaunch;
-      _hiddenFromRecents = backup.hiddenFromRecents;
-      _appearance.value = backup.appearance;
+      // 节点换好后再一起通知界面。
+      await _system.setConnectOnBoot(backup.settings.connectOnBoot);
+      await _system.setHiddenFromRecents(backup.settings.hiddenFromRecents);
+      await _put(backup.settings);
       _autoPick = null;
     });
+  }
+
+  Future<void> _change(Settings settings) {
+    final saving = _put(settings);
+    notifyListeners();
+    return saving;
+  }
+
+  Future<void> _put(Settings settings) {
+    _settings = settings;
+    _appearance.value = settings.appearance;
+    return saveSettings(_prefs, settings);
   }
 
   /// 实时日志, 只有连接后才能读.
@@ -424,9 +318,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setMode(RouteMode mode) async {
-    _mode = mode;
-    notifyListeners();
-    await _prefs.setString(_modeKey, mode.name);
+    await _change(_settings.copyWith(mode: mode));
     await _controller.apply(VpnChange.mode);
   }
 
@@ -435,75 +327,57 @@ class AppState extends ChangeNotifier {
   Future<Uint8List> appIcon(String package) => _installedApps.icon(package);
 
   Future<void> setAppScope(AppScope scope, Set<String> apps) async {
-    final sameApps = setEquals(apps, _scopedApps);
-    if (scope == _appScope && sameApps) return;
+    if (scope == appScope && setEquals(apps, scopedApps)) return;
     // 一直是 "全部" 时名单不起作用, 不用重载内核.
-    final reload = scope != _appScope || scope != AppScope.all;
-    _appScope = scope;
-    _scopedApps = apps;
-    notifyListeners();
-    await _prefs.setString(_appScopeKey, scope.name);
-    await _prefs.setStringList(_scopedAppsKey, [...apps]);
+    final reload = scope != appScope || scope != AppScope.all;
+    await _change(_settings.copyWith(appScope: scope, scopedApps: apps));
     if (reload) await _controller.apply(VpnChange.reload);
   }
 
   /// [old] 是正在编辑的那条, 新规则留在它的位置. 同一网址只留一条.
   Future<void> saveSiteRule(SiteRule rule, {SiteRule? old}) {
-    final replaced = old ?? _siteRules.where(rule.sameSite).firstOrNull;
+    final replaced = old ?? siteRules.where(rule.sameSite).firstOrNull;
     return _updateSiteRules([
       if (replaced == null) rule,
-      for (final other in _siteRules)
+      for (final other in siteRules)
         if (other == replaced) rule else if (!rule.sameSite(other)) other,
     ]);
   }
 
   Future<void> removeSiteRule(SiteRule rule) => _updateSiteRules([
-    for (final other in _siteRules)
+    for (final other in siteRules)
       if (other != rule) other,
   ]);
 
   Future<void> _updateSiteRules(List<SiteRule> rules) async {
     // 没有实际变化就不重载内核, 免得断一下.
-    if (jsonEncode(rules) == jsonEncode(_siteRules)) return;
-    _siteRules = rules;
-    notifyListeners();
-    await _prefs.setString(_siteRulesKey, jsonEncode(rules));
+    if (jsonEncode(rules) == jsonEncode(siteRules)) return;
+    await _change(_settings.copyWith(siteRules: rules));
     await _controller.apply(VpnChange.reload);
   }
 
   Future<void> setBlockAds(bool value) async {
-    _blockAds = value;
-    notifyListeners();
-    await _prefs.setBool(_blockAdsKey, value);
+    await _change(_settings.copyWith(blockAds: value));
     await _controller.apply(VpnChange.reload);
   }
 
   Future<void> setConnectOnBoot(bool value) async {
-    _connectOnBoot = value;
-    notifyListeners();
-    await _prefs.setBool(_connectOnBootKey, value);
+    await _change(_settings.copyWith(connectOnBoot: value));
     await _system.setConnectOnBoot(value);
   }
 
-  Future<void> setConnectOnLaunch(bool value) {
-    _connectOnLaunch = value;
-    notifyListeners();
-    return _prefs.setBool(_connectOnLaunchKey, value);
-  }
+  Future<void> setConnectOnLaunch(bool value) =>
+      _change(_settings.copyWith(connectOnLaunch: value));
 
   Future<void> setHiddenFromRecents(bool value) async {
-    _hiddenFromRecents = value;
-    notifyListeners();
-    await _prefs.setBool(_hiddenFromRecentsKey, value);
+    await _change(_settings.copyWith(hiddenFromRecents: value));
     await _system.setHiddenFromRecents(value);
   }
 
   Future<TileResult> addTile() => _system.addTile();
 
-  Future<void> setAppearance(Appearance appearance) {
-    _appearance.value = appearance;
-    return _prefs.setString(_appearanceKey, appearance.name);
-  }
+  Future<void> setAppearance(Appearance appearance) =>
+      _change(_settings.copyWith(appearance: appearance));
 
   Future<void> select(String tag) async {
     await _store.select(tag);
@@ -520,7 +394,6 @@ class AppState extends ChangeNotifier {
 
   Future<TestConfig> _prepareTest() async {
     await _controller.statusKnown;
-    await _store.ensureApplicable();
     return (nodes: nodes, connected: status == VpnStatus.started);
   }
 
@@ -559,7 +432,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _statusSubscription.cancel();
     _traffic.dispose();
-    _updateProgress.dispose();
+    _updates.dispose();
     _api.close();
     _appearance.dispose();
     super.dispose();

@@ -43,7 +43,7 @@ void main() {
     }
   });
 
-  test('旧节点没有端口时保存预填的 443，改动端口会重建跳跃范围', () {
+  test('没有端口时保存预填的 443，改动端口会重建跳跃范围', () {
     final missing = {...outbound}..remove('server_ports');
     final fields = Hysteria2Fields.fromOutbound(missing);
     expect(fields.applyTo(missing)['server_port'], 443);
@@ -54,7 +54,7 @@ void main() {
     expect(saved.containsKey('server_port'), isFalse);
   });
 
-  test('跳跃端口在拨号前拒绝无效间隔，旧节点可转入 JSON 编辑', () {
+  test('跳跃端口在拨号前拒绝无效间隔', () {
     for (final (min, max, field) in [
       ('1s', null, 'hop_interval'),
       ('-5s', null, 'hop_interval'),

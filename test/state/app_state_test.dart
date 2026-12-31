@@ -407,103 +407,6 @@ void main() {
     expect(reloaded.nodes.single.id, old.id);
   });
 
-  test('旧节点误把凭据当作地址时不启动或测速，删后仍手选好节点', () async {
-    final saved = jsonEncode([
-      for (final (id, name, server) in [
-        ('good', 'JP@东京', 'node.example'),
-        ('bad', 'fixture@', 'fixture@'),
-        ('named', '旧节点', 'part@node.example'),
-      ])
-        {
-          'id': id,
-          'name': name,
-          'outbound': {
-            'type': 'hysteria2',
-            'server': server,
-            'server_port': 443,
-            'tls': {'enabled': true},
-          },
-        },
-    ]);
-    SharedPreferences.setMockInitialValues({
-      'nodes': saved,
-      'selected': 'good',
-    });
-    final state = await AppState.load();
-    addTearDown(state.dispose);
-    expect(state.nodes.map((n) => n.name), ['JP@东京', 'hysteria2', '旧节点']);
-    Matcher rejected(String name) => throwsA(
-      isA<ConfigNotApplied>().having(
-        (e) => e.reason,
-        '指出坏节点，不回显错误地址',
-        allOf(contains(name), contains('服务器地址'), isNot(contains('fixture'))),
-      ),
-    );
-    for (final use in [
-      state.connect,
-      state.testDelays,
-      state.testExits,
-      state.exportBackup,
-    ]) {
-      await expectLater(use(), rejected('hysteria2'));
-    }
-    expect((await SharedPreferences.getInstance()).getString('nodes'), saved);
-    await expectLater(state.removeNode('bad'), rejected('旧节点'));
-    expect(calls, isEmpty);
-    await state.removeNode('named');
-    expect(state.selected, 'good');
-    expect(calls.single.method, 'saveConfig');
-    expect(launchJson(calls.single), isNot(contains('part@')));
-    await state.connect();
-    expect(calls.last.method, 'start');
-    expect(launchConfig(calls.last)['outbounds'][0]['default'], 'good');
-  });
-
-  test('旧的缺端口节点指出名称，修复或删除后可以连接', () async {
-    SharedPreferences.setMockInitialValues({
-      'nodes': jsonEncode([
-        for (final type in ['hysteria2', 'vless'])
-          {
-            'id': type,
-            'name': '旧节点-$type',
-            'outbound': {
-              'type': type,
-              'server': 'node.example',
-              'tls': {'enabled': true},
-            },
-          },
-      ]),
-    });
-    final state = await AppState.load();
-    addTearDown(state.dispose);
-    Matcher missing(String type) => throwsA(
-      isA<ConfigNotApplied>().having(
-        (e) => e.reason,
-        '缺少端口的节点',
-        allOf(contains('旧节点-$type'), contains('缺少端口')),
-      ),
-    );
-    await expectLater(state.connect(), missing('hysteria2'));
-    expect(calls, isEmpty);
-    final h = state.nodes.first;
-    await expectLater(
-      state.saveNode(
-        Node(
-          id: h.id,
-          name: h.name,
-          outbound: {...h.outbound, 'server_port': 443},
-        ),
-      ),
-      missing('vless'),
-    );
-    expect(calls, isEmpty);
-    await state.removeNode('vless');
-    expect(calls.single.method, 'saveConfig');
-    expect(launchJson(calls.single), contains('"server_port":443'));
-    await state.connect();
-    expect(calls.last.method, 'start');
-  });
-
   test('固定端口改成跳跃范围时检查保留的间隔，失败不改节点和启动配置', () async {
     final state = await AppState.load();
     addTearDown(state.dispose);
@@ -534,48 +437,6 @@ void main() {
     );
     expect(state.nodes.single, same(old));
     expect(calls, isEmpty);
-  });
-
-  test('两个旧坏节点能逐个删除，修好前不写磁贴、不重载', () async {
-    SharedPreferences.setMockInitialValues({
-      'nodes': jsonEncode([
-        for (final id in ['a', 'b'])
-          {
-            'id': id,
-            'name': id,
-            'outbound': {
-              'type': 'hysteria2',
-              'server': '$id.example',
-              'server_port': '443',
-            },
-          },
-        {
-          'id': 'c',
-          'name': 'c',
-          'outbound': {
-            'type': 'hysteria2',
-            'server': 'c.example',
-            'server_port': 443,
-            'tls': {'enabled': true},
-          },
-        },
-      ]),
-      'selected': 'a',
-    });
-    final state = await AppState.load();
-    addTearDown(state.dispose);
-    await expectLater(state.removeNode('a'), throwsA(isA<ConfigNotApplied>()));
-    expect(state.nodes.map((n) => n.id), ['b', 'c']);
-    expect(state.selected, autoTag);
-    await expectLater(
-      state.setBlockAds(true),
-      throwsA(isA<ConfigNotApplied>()),
-    );
-    expect(calls, isEmpty);
-    await state.removeNode('b');
-    expect(calls.single.method, 'saveConfig');
-    expect(launchJson(calls.single), contains('ads-all'));
-    expect(state.nodes.single.id, 'c');
   });
 
   test('两次新增同时等待内核校验，第二次基于第一批结果追加', () async {
@@ -693,27 +554,6 @@ void main() {
     addTearDown(reloaded.dispose);
     expect(reloaded.siteRules.map((r) => r.site), ['2001:db8::2', full]);
     expect(reloaded.siteRules.last.direct, isTrue);
-  });
-
-  test('重新保存已有规则时合并旧版留下的等价地址，不影响其他域名', () async {
-    SharedPreferences.setMockInitialValues({
-      'site_rules': jsonEncode(const [
-        SiteRule(site: '2001:db8::1', direct: true),
-        SiteRule(site: 'site.example', direct: false),
-        SiteRule(site: '2001:DB8:0:0:0:0:0:1', direct: false),
-      ]),
-    });
-    final state = await AppState.load();
-    addTearDown(state.dispose);
-    expect(state.siteRules, hasLength(3));
-    await state.saveSiteRule(
-      const SiteRule(site: '2001:db8::0001', direct: false),
-      old: state.siteRules.last,
-    );
-    expect(state.siteRules.map((r) => r.site), [
-      'site.example',
-      '2001:db8::0001',
-    ]);
   });
 
   test('广告拦截: 重新加载后保留, 磁贴配置跟着更新, 连接中切换才重载', () async {
@@ -1113,7 +953,7 @@ void main() {
   }
 
   group('冷启动后第一次测速', () {
-    late Completer<void> check;
+    late Completer<void> starting;
     late List<String> requests;
 
     Future<AppState> loadCold() async {
@@ -1127,12 +967,12 @@ void main() {
           ),
         ]),
       });
-      check = Completer<void>();
+      starting = Completer<void>();
       messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
         call,
       ) async {
         calls.add(call);
-        if (call.method == 'checkConfig') await check.future;
+        if (call.method == 'startTest') await starting.future;
         return null;
       });
       final state = await AppState.load();
@@ -1140,22 +980,18 @@ void main() {
       return state;
     }
 
-    test('冷启动时不重复测速，两类测试共用一次校验和一个临时内核', () async {
+    test('冷启动时不重复测速，两类测试共用一个临时内核', () async {
       final state = await loadCold();
       final delays = state.testDelays();
       final repeated = state.testDelays();
       final exits = state.testExits();
       await pumpEventQueue();
       final busy = state.testing && state.testingExits;
-      check.complete();
+      starting.complete();
       await Future.wait([delays, repeated, exits]);
       expect(busy, isTrue);
       expect(requests, ['/proxies/n/delay']);
-      expect(calls.map((c) => c.method), [
-        'checkConfig',
-        'startTest',
-        'stopTest',
-      ]);
+      expect(calls.map((c) => c.method), ['startTest', 'stopTest']);
       expect(state.delays, {'n': 42});
       expect(state.exits, {'n': null});
       expect(state.testing || state.testingExits, isFalse);
@@ -1171,37 +1007,24 @@ void main() {
       await pumpEventQueue();
       expect(calls, isEmpty);
       statusSink.success('started');
-      check.complete();
       await delays;
-      expect(calls.map((c) => c.method), ['checkConfig']);
+      expect(calls, isEmpty);
       expect(requests, ['/proxies/n/delay']);
       expect(state.delays, {'n': 42});
       expect(state.testing, isFalse);
     });
 
-    test('校验期间 VPN 已开始连接，旧请求不能再启动临时内核', () async {
+    test('临时内核启动期间 VPN 已开始连接，旧结果不再使用', () async {
       final state = await loadCold();
       final delays = state.testDelays();
       await pumpEventQueue();
       statusSink.success('starting');
       await pumpEventQueue();
-      check.complete();
+      starting.complete();
       await delays;
-      expect(calls.map((c) => c.method), ['checkConfig']);
+      expect(calls.map((c) => c.method), ['startTest', 'stopTest']);
       expect(state.delays, isEmpty);
       expect(state.testing, isFalse);
-    });
-
-    test('校验失败也结束测速并传出原错误', () async {
-      final state = await loadCold();
-      final exits = state.testExits();
-      await pumpEventQueue();
-      check.completeError(
-        PlatformException(code: 'INVALID_CONFIG', message: 'TLS required'),
-      );
-      await expectLater(exits, throwsA(isA<ConfigNotApplied>()));
-      expect(state.testingExits, isFalse);
-      expect(calls.map((c) => c.method), ['checkConfig']);
     });
 
     test('剩余节点为零时不启动空的测速内核', () async {

@@ -6,7 +6,11 @@ import org.junit.Test
 class VpnStateTest {
     @Test fun stopWinsOverReloadCompletion() {
         val delivered = mutableListOf<VpnStatus>()
-        val listener: (VpnStatus) -> Unit = { delivered.add(it) }
+        val listener = object : VpnListener {
+            override fun onStatus(status: VpnStatus) {
+                delivered += status
+            }
+        }
         VpnState.addListener(listener)
         try {
             VpnState.publish(VpnStatus.starting)

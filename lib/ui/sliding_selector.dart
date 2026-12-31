@@ -1,7 +1,7 @@
 // 分段选择: 选中背景在选项之间滑动.
 import 'package:material_ui/material_ui.dart';
 
-import 'theme.dart';
+import 'sliding_thumb.dart';
 
 class SlidingSelector<T> extends StatelessWidget {
   const SlidingSelector({
@@ -35,21 +35,7 @@ class SlidingSelector<T> extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          AnimatedAlign(
-            duration: motionDuration(context),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment(index * 2 / (options.length - 1) - 1, 0),
-            child: FractionallySizedBox(
-              widthFactor: 1 / options.length,
-              heightFactor: 1,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(_height / 2 - _inset),
-                ),
-              ),
-            ),
-          ),
+          SlidingThumb(index: index, count: options.length),
           Row(
             children: [
               for (final MapEntry(:key, value: label) in options.entries)

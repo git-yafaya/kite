@@ -45,13 +45,13 @@ Map<String, dynamic> checkedOutbound(Object? entry) {
   return {...entry}..remove('tag');
 }
 
-/// 原始 JSON 和本机旧节点都按实际保存的字段校验。内核接受缺失端口，却会拨号到 0。
+/// 内核接受缺失端口，却会拨号到 0，所以在这里拦下。
 void checkNodeFields(Map<String, dynamic> outbound) {
-  if (hasServerUserInfo(outbound)) {
-    throw const FormatException('服务器地址不能包含 @，请检查节点链接');
-  }
+  final server = outbound['server'];
   final port = outbound['server_port'];
   switch (outbound['type']) {
+    case 'hysteria2' || 'vless' when server is String && server.contains('@'):
+      throw const FormatException('服务器地址不能包含 @，请检查节点链接');
     case 'hysteria2':
       Hysteria2Fields.fromOutbound(outbound).checkedServerFields();
       // 编辑表单会预填 443，只有用户保存后这个值才会写入出站。
@@ -61,7 +61,6 @@ void checkNodeFields(Map<String, dynamic> outbound) {
         throw const FormatException('缺少端口，请填写 server_port 或 server_ports');
       }
     case 'vless':
-      final server = outbound['server'];
       if (server is! String || server.trim().isEmpty) {
         throw const FormatException('请填写服务器地址');
       }
@@ -90,10 +89,9 @@ List<Node> _parseJson(String text) {
     try {
       nodes.add(Node.create(name: name, outbound: checkedOutbound(entry)));
     } on FormatException catch (error) {
+      // 残缺链接里的密码可能同时成了服务器地址和名称, 不能写进报错.
       final unsafe =
-          entry is Map<String, dynamic> &&
-          name == entry['server'] &&
-          hasServerUserInfo(entry);
+          entry is Map && name == entry['server'] && name.contains('@');
       final label = name.trim().isEmpty || unsafe
           ? '第 ${index + 1} 个出站'
           : '节点「$name」';

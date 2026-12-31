@@ -76,45 +76,6 @@ void main() {
     expect(state.nodes.single.name, 'Tokyo');
   });
 
-  testWidgets('有节点不可用时不导出, 说明是哪个节点', (tester) async {
-    await open(tester);
-    SharedPreferences.setMockInitialValues({
-      'nodes': jsonEncode([
-        {
-          'id': 'a',
-          'name': 'Tokyo',
-          'outbound': {
-            'type': 'hysteria2',
-            'server': 'a.example.com',
-            'server_port': 443,
-            'tls': {'enabled': true},
-          },
-        },
-      ]),
-    });
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      const MethodChannel('kite/vpn'),
-      (call) async => call.method == 'checkConfig'
-          ? throw PlatformException(
-              code: 'INVALID_CONFIG',
-              message: 'initialize outbound[0]: bad port',
-            )
-          : null,
-    );
-    final broken = await AppState.load();
-    addTearDown(broken.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: lightTheme,
-        home: GeneralPage(state: broken),
-      ),
-    );
-    await tap(tester, '导出备份');
-    await tap(tester, '导出');
-    expect(find.textContaining('导出失败：'), findsOneWidget);
-    expect(saved, isNull);
-  });
-
   testWidgets('系统读写失败时说明原因', (tester) async {
     await open(tester);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

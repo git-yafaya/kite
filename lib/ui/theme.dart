@@ -172,6 +172,9 @@ ThemeData _buildTheme({
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: 16),
+    ),
     checkboxTheme: const CheckboxThemeData(
       shape: CircleBorder(),
       overlayColor: WidgetStatePropertyAll(Colors.transparent),

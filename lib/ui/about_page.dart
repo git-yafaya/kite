@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import 'card_group.dart';
 import 'notice_card.dart';
+import 'page_parts.dart';
 
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key, required this.state});
@@ -105,20 +106,13 @@ class _UpdateRowState extends State<_UpdateRow> {
           ? _message ?? release?.version ?? ''
           : '$progress%';
       return ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         title: Text(
           release == null ? '检查更新' : '立即更新',
           style: const TextStyle(fontSize: 15),
         ),
         // 结果, 版本号和进度都放在右边, 行高始终不变.
         trailing: _checking
-            ? const SizedBox.square(
-                dimension: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  semanticsLabel: '正在检查',
-                ),
-              )
+            ? const Spinner(label: '正在检查')
             : Text(
                 result,
                 semanticsLabel: progress == null ? null : '正在下载 $result',
