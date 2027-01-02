@@ -1,17 +1,23 @@
 package com.yafaya.kite.vpn
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProxyTrafficTest {
     @Test fun proxyOnly() {
         val traffic = ProxyTraffic()
+        assertFalse(traffic.hasActive)
         traffic.record("a", "tun-in", "hysteria2", Bytes(2, 3), false)
+        assertTrue(traffic.hasActive)
         traffic.record("d", "tun-in", "direct", Bytes(100, 300), false)
         traffic.record("x", "exit-in", "vless", Bytes(400, 500), false)
         for (id in listOf("a", "d", "x")) traffic.update(id, Bytes(10, 20))
         assertEquals(TrafficSample(Bytes(12, 23), Bytes(12, 23)), traffic.sample())
         traffic.record("a", "tun-in", "hysteria2", Bytes(17, 35), true)
+        assertFalse(traffic.hasActive)
+        assertEquals(Bytes(17, 35), traffic.currentTotal)
         traffic.record("d", "tun-in", "direct", Bytes(700, 800), true)
         assertEquals(TrafficSample(Bytes(5, 12), Bytes(17, 35)), traffic.sample())
         assertEquals(TrafficSample(Bytes(), Bytes(17, 35)), traffic.sample())

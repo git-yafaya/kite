@@ -8,6 +8,7 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.Executors
 
 /** 所有内核的启停都在这一个线程里排队执行: 两种内核用同样的端口, 不能同时运行. */
@@ -33,14 +34,37 @@ fun setupLibbox(context: Context) {
     libboxReady = true
 }
 
-/** 内核从普通文件读取随包名单。独立的下载缓存由内核管理。 */
+/** 内核从普通文件读取随包名单。独立的下载缓存由内核管理。APK 未更新且名单文件齐全时跳过冷启动重复拷贝。 */
 private fun copyRuleSets(context: Context) {
-    val directory = File(context.filesDir, RULE_SETS).apply { mkdirs() }
-    for (name in context.assets.list(RULE_SETS)!!) {
-        context.assets.open("$RULE_SETS/$name").use { input ->
+    val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    syncRuleSets(
+        directory = File(context.filesDir, RULE_SETS),
+        version = version,
+        names = context.assets.list(RULE_SETS)!!,
+        openAsset = { context.assets.open("$RULE_SETS/$it") },
+    )
+}
+
+internal fun syncRuleSets(
+    directory: File,
+    version: Long,
+    names: Array<String>,
+    openAsset: (String) -> InputStream,
+) {
+    val stamp = File(directory, ".version")
+    val expected = version.toString()
+    if (stamp.isFile && stamp.readText() == expected && names.all { File(directory, it).let { f -> f.isFile && f.length() > 0L } }) {
+        return
+    }
+    directory.mkdirs()
+    // 先清旧戳记: 若拷贝中途进程被回收, 下次启动仍会重新写齐.
+    stamp.delete()
+    for (name in names) {
+        openAsset(name).use { input ->
             File(directory, name).outputStream().use(input::copyTo)
         }
     }
+    stamp.writeText(expected)
 }
 
 /** 内核发来的控制请求, 除 serviceStop 外都用不到. */

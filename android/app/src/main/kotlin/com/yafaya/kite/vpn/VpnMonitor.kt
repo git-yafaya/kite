@@ -106,8 +106,9 @@ internal class VpnMonitor(
         notification.render(title, speed)
     }
 
-    /** 重载前获取未满一秒的活跃连接尾量。两次配置沿用同一个本机控制器地址和密钥。 */
+    /** 重载前获取未满一秒的活跃连接尾量。无活跃代理连接时直接返回当前累计值，省去本机 HTTP 查询。 */
     fun finish(clash: JSONObject): Bytes {
+        if (!traffic.hasActive) return traffic.currentTotal
         val http = Libbox.newHTTPClient()
         try {
             val request = http.newRequest()

@@ -4,9 +4,12 @@ package com.yafaya.kite.vpn
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Network
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import io.nekohasekai.libbox.CommandClient
+import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.Libbox
@@ -38,13 +41,16 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     }
 
     override val context: Context get() = this
-    override val networkMonitor by lazy { DefaultNetworkMonitor(this) }
+    override val networkMonitor by lazy { DefaultNetworkMonitor(this, ::syncUnderlyingNetwork) }
 
     private val notification by lazy { VpnNotification(this, Intent(this, KiteVpnService::class.java).setAction(ACTION_STOP)) }
     private var commandServer: CommandServer? = null
+    private var controlClient: CommandClient? = null
     @Volatile private var monitor: VpnMonitor? = null
     // 内核会 dup 一份 fd 自己用, 原件要由这里关, 系统才会拆掉 VPN; openTun 在内核的线程里调用
     @Volatile private var tun: ParcelFileDescriptor? = null
+    private var underlyingSynced = false
+    private var lastUnderlying: Network? = null
 
     override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
         when (intent.action) {
@@ -76,10 +82,11 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                     setupLibbox(this)
                     server = Libbox.newCommandServer(this, this)
                     server.start()
+                    controlClient = Libbox.newCommandClient(CommandEvents(null), CommandClientOptions())
                 }
                 server.startOrReloadService(config, OverrideOptions())
                 commandServer = server
-                applySelection(json)
+                applySelection(json, controlClient!!)
                 monitor = VpnMonitor(this, server, notification, nodeNames, previous).also { it.start() }
                 VpnState.post(VpnStatus.started)
             } catch (e: Exception) {
@@ -88,6 +95,8 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 monitor = null
                 notification.close()
                 // 配置应用和监测订阅也可能在内核已经启动后报错。
+                controlClient?.disconnect()
+                controlClient = null
                 commandServer?.closeService()
                 server?.close()
                 commandServer = null
@@ -99,11 +108,10 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
         }
     }
 
-    /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次. */
-    private fun applySelection(json: JSONObject) {
+    /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次; 复用长连接客户端避免每次指令重连 command.sock. */
+    private fun applySelection(json: JSONObject, client: CommandClient) {
         val selector = json.getJSONArray("outbounds").getJSONObject(0)
         val mode = json.getJSONObject("experimental").getJSONObject("clash_api").getString("default_mode")
-        val client = Libbox.newStandaloneCommandClient()
         client.setClashMode(mode)
         client.selectOutbound(selector.getString("tag"), selector.getString("default"))
     }
@@ -114,6 +122,8 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
             monitor?.close()
             monitor = null
             notification.close()
+            controlClient?.disconnect()
+            controlClient = null
             commandServer?.let {
                 it.closeService()
                 it.close()
@@ -125,10 +135,25 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
         }
     }
 
+    @Synchronized
     private fun closeTun() {
         tun?.close()
         tun = null
+        underlyingSynced = false
+        lastUnderlying = null
     }
+
+    @Synchronized
+    private fun syncUnderlyingNetwork(network: Network?) {
+        if (tun == null) return
+        if (underlyingSynced && lastUnderlying == network) return
+        lastUnderlying = network
+        underlyingSynced = true
+        setUnderlyingNetworks(underlyingNetworks(network))
+    }
+
+    private fun underlyingNetworks(network: Network?): Array<Network> =
+        if (network != null) arrayOf(network) else emptyArray()
 
     // ---- PlatformInterface 中与 VPN 相关的部分 ----
 
@@ -145,10 +170,12 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     }
 
     override fun openTun(options: TunOptions): Int {
+        val initialNetwork = networkMonitor.network
         val builder = Builder()
             .setSession("Kite")
             .setMtu(options.mtu)
             .setMetered(false)
+            .setUnderlyingNetworks(underlyingNetworks(initialNetwork))
         options.inet4Address.forEach { builder.addAddress(it.address(), it.prefix()) }
         options.inet6Address.forEach { builder.addAddress(it.address(), it.prefix()) }
         if (options.autoRoute) {
@@ -162,9 +189,18 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
             options.excludePackage.forEach { ifInstalled(it, builder::addDisallowedApplication) }
         }
         val pfd = checkNotNull(builder.establish()) { "VPN permission missing or revoked" }
-        // 重载时内核会再次 openTun, 新接口建好后再关旧的, VPN 不会中断
-        tun?.close()
-        tun = pfd
+        synchronized(this) {
+            // 重载时内核会再次 openTun, 新接口建好后再关旧的, VPN 不会中断
+            tun?.close()
+            tun = pfd
+            lastUnderlying = initialNetwork
+            underlyingSynced = true
+            val latestNetwork = networkMonitor.network
+            if (latestNetwork != initialNetwork) {
+                lastUnderlying = latestNetwork
+                setUnderlyingNetworks(underlyingNetworks(latestNetwork))
+            }
+        }
         return pfd.fd
     }
 

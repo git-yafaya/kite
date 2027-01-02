@@ -53,7 +53,7 @@ interface PlatformDefaults : PlatformInterface {
                     type = interfaceType(caps)
                     dnsServer = StringList(link.dnsServers.mapNotNull { it.hostAddress })
                     gateway = StringList(link.routes.filter { it.destination.prefixLength == 0 && it.gateway != null && !it.gateway!!.isAnyLocalAddress }.mapNotNull { it.gateway!!.hostAddress })
-                    metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    metered = caps.isMeteredCapability()
                 }
             } catch (e: SocketException) {
                 Log.w("Kite", "skip vanished interface ${system.name}", e)
@@ -81,9 +81,9 @@ interface PlatformDefaults : PlatformInterface {
 
     override fun cancelNotification(identifier: String, typeID: Int) {}
 
-    // 内核在安卓上每个连接都会来查所属应用, 报错会让它每次记一行日志. -1 表示未知, 它就不记.
+    // 内核在安卓上每个连接都会来查所属应用, 报错会让它每次记一行日志. -1 表示未知, 它就不记; Go 侧只同步读取字段, 复用单例消除高频跨 JNI 分配与引用跟踪抖动.
     override fun findConnectionOwner(ipProtocol: Int, sourceAddress: String, sourcePort: Int, destinationAddress: String, destinationPort: Int): ConnectionOwner =
-        ConnectionOwner().apply { userId = -1 }
+        unknownConnectionOwner
 
     override fun startNeighborMonitor(listener: NeighborUpdateListener): Unit = unsupported("neighbor monitor")
 
@@ -108,6 +108,8 @@ interface PlatformDefaults : PlatformInterface {
 
     override fun createBridge(options: BridgeOptions): BridgeSession = unsupported("bridge")
 }
+
+private val unknownConnectionOwner by lazy { ConnectionOwner().apply { userId = -1 } }
 
 private fun interfaceType(caps: NetworkCapabilities) = when {
     caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI

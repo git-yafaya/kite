@@ -50,6 +50,14 @@ internal class ProxyTraffic(initial: Bytes = Bytes()) {
         return sample
     }
 
+    @get:Synchronized
+    val hasActive: Boolean
+        get() = active.isNotEmpty()
+
+    @get:Synchronized
+    val currentTotal: Bytes
+        get() = total
+
     /** 重载前补齐活跃连接最后不足一秒的部分。 */
     @Synchronized
     fun finish(snapshot: Map<String, Bytes>): Bytes {
