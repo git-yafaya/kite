@@ -45,8 +45,12 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
             }
             "addTile" -> addTile(result)
             "installApk" -> {
-                installApk(File(call.arguments as String))
-                result.success(null)
+                try {
+                    installApk(File(call.arguments as String))
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("INSTALL_FAILED", e.message, null)
+                }
             }
             else -> result.notImplemented()
         }
@@ -74,20 +78,25 @@ class SystemChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     /** 弹出系统的确认框. Android 12 没有这个功能, 和其他失败一样回复 unsupported. */
     private fun addTile(result: MethodChannel.Result) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return result.success("unsupported")
-        context.getSystemService(StatusBarManager::class.java).requestAddTileService(
-            ComponentName(context, VpnTileService::class.java),
-            "Kite",
-            Icon.createWithResource(context, R.drawable.ic_tile),
-            context.mainExecutor,
-        ) { code ->
-            result.success(
-                when (code) {
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "added"
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "exists"
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "declined"
-                    else -> "unsupported"
-                },
-            )
+        val statusBar = context.getSystemService(StatusBarManager::class.java) ?: return result.success("unsupported")
+        try {
+            statusBar.requestAddTileService(
+                ComponentName(context, VpnTileService::class.java),
+                "Kite",
+                Icon.createWithResource(context, R.drawable.ic_tile),
+                context.mainExecutor,
+            ) { code ->
+                result.success(
+                    when (code) {
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "added"
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "exists"
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "declined"
+                        else -> "unsupported"
+                    },
+                )
+            }
+        } catch (_: Exception) {
+            result.success("unsupported")
         }
     }
 }

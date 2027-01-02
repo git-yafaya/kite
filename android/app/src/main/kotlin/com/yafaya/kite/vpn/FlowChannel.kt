@@ -8,16 +8,28 @@ import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
 
+internal interface FlowSessionHandle {
+    fun start()
+    fun close()
+    fun publishLater()
+}
+
 /** 单独订阅可拿到打开页面时的活跃连接，后台的流量统计无需保留域名。 */
-internal class FlowChannel : EventChannel.StreamHandler, VpnListener {
-    private var session: FlowSession? = null
+internal class FlowChannel(
+    private val sessionFactory: (EventChannel.EventSink) -> FlowSessionHandle = ::FlowSession,
+) : EventChannel.StreamHandler, VpnListener {
+    private var session: FlowSessionHandle? = null
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-        session = FlowSession(events).also { it.start() }
+        // 防御流重复订阅时泄漏旧的常驻 CommandClient 与状态监听者。
+        closeSession()
+        session = sessionFactory(events).also { it.start() }
         VpnState.addListener(this)
     }
 
-    override fun onCancel(arguments: Any?) {
+    override fun onCancel(arguments: Any?) = closeSession()
+
+    private fun closeSession() {
         VpnState.removeListener(this)
         session?.close()
         session = null
@@ -29,17 +41,16 @@ internal class FlowChannel : EventChannel.StreamHandler, VpnListener {
     }
 }
 
-private class FlowSession(private val sink: EventChannel.EventSink) : CommandEvents.Listener {
+private class FlowSession(private val sink: EventChannel.EventSink) : FlowSessionHandle, CommandEvents.Listener {
     private val callbacks = CommandEvents(this)
     private val client = Libbox.newCommandClient(callbacks, CommandClientOptions().apply {
         addCommand(Libbox.CommandConnections)
     })
     private val main = Handler(Looper.getMainLooper())
     private val batch = FlowBatch()
-    private val publishTask = Runnable(::publish)
     @Volatile private var closed = false
 
-    fun start() = kernelThread.execute {
+    override fun start() = kernelThread.execute {
         if (closed) return@execute
         try {
             client.connect()
@@ -50,29 +61,36 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
         }
     }
 
-    fun close() {
+    override fun close() {
         closed = true
         callbacks.detach()
         kernelThread.execute { client.disconnect() }
     }
 
-    fun publishLater() {
+    override fun publishLater() {
         // 静置无增量时直接在主线程短路，省去每秒跨线程投递空任务的开销。
-        if (!closed && batch.hasChanges) kernelThread.execute(publishTask)
+        if (!closed && batch.hasChanges) publish()
     }
 
     private fun publish() {
         if (closed || !batch.hasChanges) return
         val changes = batch.drain()
         if (changes.isNotEmpty()) {
-            main.post { if (!closed) sink.success(changes) }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (!closed) sink.success(changes)
+            } else {
+                main.post { if (!closed) sink.success(changes) }
+            }
         }
     }
 
-    override fun writeConnectionEvents(events: ConnectionEvents) = kernelThread.execute {
-        if (closed) return@execute
+    /** 在 Go JNI 回调线程同步遍历提取纯 Kotlin 增量，绝不跨线程持有 [ConnectionEvents] 底层引用。 */
+    override fun writeConnectionEvents(events: ConnectionEvents) {
+        if (closed) return
+        val reset = events.reset
         val iterator = events.iterator()
         while (iterator.hasNext()) {
+            if (closed) return
             val event = iterator.next()
             when (event.type.toLong()) {
                 Libbox.ConnectionEventNew -> {
@@ -98,6 +116,6 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
             }
         }
         // 打开页面时的快照立即可见。熄屏期间只合并后续增量，亮屏首帧再送出。
-        if (events.reset) publish()
+        if (reset) publish()
     }
 }

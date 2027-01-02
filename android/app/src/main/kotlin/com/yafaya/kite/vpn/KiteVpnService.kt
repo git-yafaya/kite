@@ -52,12 +52,9 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
     private var underlyingSynced = false
     private var lastUnderlying: Network? = null
 
-    override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
-        when (intent.action) {
-            ACTION_START -> {
-                val saved = SavedConfig(filesDir)
-                startKernel(saved.config, saved.nodeNames)
-            }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startSavedKernel()
             ACTION_STOP -> stopKernel()
         }
         return START_NOT_STICKY
@@ -65,29 +62,39 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
 
     override fun onRevoke() = stopKernel()
 
-    private fun startKernel(config: String, nodeNames: Map<String, String>) {
+    private fun startSavedKernel() {
         VpnState.post(VpnStatus.starting)
         notification.show()
         kernelThread.execute {
             // 运行中再次启动 = 用新配置重载, 沿用现有的 CommandServer
             var server = commandServer
             try {
+                val saved = SavedConfig(filesDir)
+                val config = saved.config
+                val nodeNames = saved.nodeNames
                 TestKernel.stop()
                 val json = JSONObject(config)
                 val clash = json.getJSONObject("experimental").getJSONObject("clash_api")
-                val previous = monitor?.finish(clash) ?: Bytes()
+                val previous = monitor?.finish() ?: Bytes()
                 monitor?.close()
                 monitor = null
                 if (server == null) {
                     setupLibbox(this)
                     server = Libbox.newCommandServer(this, this)
                     server.start()
-                    controlClient = Libbox.newCommandClient(CommandEvents(null), CommandClientOptions())
                 }
                 server.startOrReloadService(config, OverrideOptions())
                 commandServer = server
-                applySelection(json, controlClient!!)
-                monitor = VpnMonitor(this, server, notification, nodeNames, previous).also { it.start() }
+                applySelection(json)
+                monitor = VpnMonitor(
+                    service = this,
+                    server = server,
+                    notification = notification,
+                    names = nodeNames,
+                    previous = previous,
+                    clashController = clash.getString("external_controller"),
+                    clashSecret = clash.getString("secret"),
+                ).also { it.start() }
                 VpnState.post(VpnStatus.started)
             } catch (e: Exception) {
                 Log.e("Kite", "start kernel", e)
@@ -100,6 +107,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 commandServer?.closeService()
                 server?.close()
                 commandServer = null
+                networkMonitor.stop()
                 closeTun()
                 stopSelf()
                 // 先停服务再通知, 否则用户紧接着点连接时, 新的启动会被这里的 stopSelf 停掉
@@ -108,13 +116,28 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
         }
     }
 
-    /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次; 复用长连接客户端避免每次指令重连 command.sock. */
-    private fun applySelection(json: JSONObject, client: CommandClient) {
+    /** 内核会优先恢复它缓存的节点和模式, 忽略配置里的默认值, 所以启动后按配置重新选一次; 复用长连接客户端并在异常失联时重建重试一次. */
+    private fun applySelection(json: JSONObject) {
         val selector = json.getJSONArray("outbounds").getJSONObject(0)
+        val groupTag = selector.getString("tag")
+        val selectedTag = selector.getString("default")
         val mode = json.getJSONObject("experimental").getJSONObject("clash_api").getString("default_mode")
-        client.setClashMode(mode)
-        client.selectOutbound(selector.getString("tag"), selector.getString("default"))
+        val existing = controlClient
+        val client = existing ?: newControlClient().also { controlClient = it }
+        try {
+            client.setClashMode(mode)
+            client.selectOutbound(groupTag, selectedTag)
+        } catch (firstError: Exception) {
+            if (existing == null) throw firstError
+            runCatching { existing.disconnect() }
+            val fresh = newControlClient().also { controlClient = it }
+            fresh.setClashMode(mode)
+            fresh.selectOutbound(groupTag, selectedTag)
+        }
     }
+
+    private fun newControlClient(): CommandClient =
+        Libbox.newCommandClient(CommandEvents(null), CommandClientOptions())
 
     private fun stopKernel() {
         VpnState.post(VpnStatus.stopping)
@@ -129,6 +152,7 @@ class KiteVpnService : VpnService(), PlatformDefaults, HandlerDefaults {
                 it.close()
             }
             commandServer = null
+            networkMonitor.stop()
             closeTun()
             stopSelf()
             VpnState.post(VpnStatus.stopped)

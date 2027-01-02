@@ -37,18 +37,19 @@ class VpnTileService : TileService() {
     }
 
     private fun render(status: VpnStatus) {
-        qsTile.state = when (status) {
+        val tile = qsTile ?: return
+        tile.state = when (status) {
             VpnStatus.starting, VpnStatus.started -> Tile.STATE_ACTIVE
             VpnStatus.stopping, VpnStatus.stopped -> Tile.STATE_INACTIVE
         }
         // 为 null 时系统显示自带的 "开启" 或 "关闭"
-        qsTile.subtitle = when (status) {
+        tile.subtitle = when (status) {
             VpnStatus.starting -> "正在连接"
             VpnStatus.stopping -> "正在断开"
             VpnStatus.stopped -> VpnState.lastError?.let { "连接失败" }
             VpnStatus.started -> VpnState.node
         }
-        qsTile.updateTile()
+        tile.updateTile()
     }
 
     // Android 14 起只接受 PendingIntent, 更早的版本只有 Intent 这种写法

@@ -30,9 +30,10 @@ class DefaultNetworkMonitor(
         .build()
 
     @Volatile private var listener: InterfaceUpdateListener? = null
+    private var registered = false
 
     private val tracker = DefaultInterfaceTracker<Network>(
-        resolveIndex = { name -> NetworkInterface.getByName(name)?.index },
+        resolveIndex = { name -> runCatching { NetworkInterface.getByName(name)?.index }.getOrNull() },
         onInterfaceChanged = { name, index, isExpensive, isConstrained ->
             listener?.updateDefaultInterface(name, index, isExpensive, isConstrained)
         },
@@ -59,7 +60,12 @@ class DefaultNetworkMonitor(
         override fun onLost(network: Network) = tracker.onLost(network)
     }
 
+    @Synchronized
     fun start(listener: InterfaceUpdateListener) {
+        if (registered) {
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
+            registered = false
+        }
         this.listener = listener
         // 内核启动时就要知道出站网卡, 先同步报一次当前网络, 之后由回调跟进变化.
         val active = connectivity.activeNetwork
@@ -74,12 +80,17 @@ class DefaultNetworkMonitor(
             initialConstrained = caps?.let { isConstrainedNetwork(connectivity, it) } ?: false,
         )
         connectivity.registerBestMatchingNetworkCallback(request, callback, callbackHandler)
+        registered = true
     }
 
+    @Synchronized
     fun stop() {
-        connectivity.unregisterNetworkCallback(callback)
-        tracker.stop()
         listener = null
+        tracker.stop()
+        if (registered) {
+            registered = false
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
+        }
     }
 }
 

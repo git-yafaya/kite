@@ -36,7 +36,10 @@ interface PlatformDefaults : PlatformInterface {
 
     override fun getInterfaces(): NetworkInterfaceIterator {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val systemInterfaces = NetworkInterface.getNetworkInterfaces().toList().associateBy { it.name }
+        val systemInterfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }
+            .getOrNull()
+            ?.associateBy { it.name }
+            ?: emptyMap()
         val result = connectivity.allNetworks.mapNotNull { network ->
             val link = connectivity.getLinkProperties(network) ?: return@mapNotNull null
             val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
@@ -48,7 +51,9 @@ interface PlatformDefaults : PlatformInterface {
                     mtu = system.mtu
                     name = system.name
                     // 链路本地 IPv6 带 %网卡 后缀, 内核用 netip.MustParsePrefix 解析, 带后缀会 panic
-                    addresses = StringList(system.interfaceAddresses.map { "${it.address.hostAddress!!.substringBefore('%')}/${it.networkPrefixLength}" })
+                    addresses = StringList(system.interfaceAddresses.mapNotNull { addr ->
+                        addr.address?.hostAddress?.let { "${it.substringBefore('%')}/${addr.networkPrefixLength}" }
+                    })
                     flags = interfaceFlags(caps, system)
                     type = interfaceType(caps)
                     dnsServer = StringList(link.dnsServers.mapNotNull { it.hostAddress })

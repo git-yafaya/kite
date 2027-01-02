@@ -25,6 +25,8 @@ internal class VpnMonitor(
     private val notification: VpnNotification,
     private val names: Map<String, String>,
     previous: Bytes,
+    private val clashController: String,
+    private val clashSecret: String,
 ) : CommandEvents.Listener {
     private val traffic = ProxyTraffic(previous)
     private val recovery = AutoRecovery()
@@ -38,7 +40,8 @@ internal class VpnMonitor(
     })
     private var ticker: ScheduledFuture<*>? = null
     private var probeCheck: ScheduledFuture<*>? = null
-    private var closed = false
+    @Volatile private var closed = false
+    private var receiverRegistered = false
     private var title = "已连接"
     private var speed = Bytes()
 
@@ -62,9 +65,14 @@ internal class VpnMonitor(
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             })
+            receiverRegistered = true
         } catch (e: Exception) {
             // start 成功后服务才会持有这个监测器，失败时由这里释放客户端。
             callbacks.detach()
+            if (receiverRegistered) {
+                runCatching { service.unregisterReceiver(powerEvents) }
+                receiverRegistered = false
+            }
             client.disconnect()
             throw e
         }
@@ -130,23 +138,28 @@ internal class VpnMonitor(
         notification.render(title, speed)
     }
 
-    /** 重载前获取未满一秒的活跃连接尾量。无活跃代理连接时直接返回当前累计值，省去本机 HTTP 查询。 */
-    fun finish(clash: JSONObject): Bytes {
+    /** 重载前用当前实例自身的端口与密钥获取未满一秒的活跃连接尾量；查询异常时降级保留已结算总量，绝不阻断重载。 */
+    fun finish(): Bytes {
         if (!traffic.hasActive) return traffic.currentTotal
-        val http = Libbox.newHTTPClient()
-        try {
-            val request = http.newRequest()
-            request.setURL("http://${clash.getString("external_controller")}/connections")
-            request.setHeader("Authorization", "Bearer ${clash.getString("secret")}")
-            val list = JSONObject(request.execute().getContent().value).getJSONArray("connections")
-            return traffic.finish(buildMap {
-                for (i in 0 until list.length()) {
-                    val item = list.getJSONObject(i)
-                    put(item.getString("id"), Bytes(item.getLong("upload"), item.getLong("download")))
-                }
-            })
-        } finally {
-            http.close()
+        return try {
+            val http = Libbox.newHTTPClient()
+            try {
+                val request = http.newRequest()
+                request.setURL("http://$clashController/connections")
+                request.setHeader("Authorization", "Bearer $clashSecret")
+                val list = JSONObject(request.execute().getContent().value).getJSONArray("connections")
+                traffic.finish(buildMap {
+                    for (i in 0 until list.length()) {
+                        val item = list.getJSONObject(i)
+                        put(item.getString("id"), Bytes(item.getLong("upload"), item.getLong("download")))
+                    }
+                })
+            } finally {
+                http.close()
+            }
+        } catch (e: Exception) {
+            Log.w("Kite", "重载前读取连接尾量失败，降级使用已结算累计流量", e)
+            traffic.currentTotal
         }
     }
 
@@ -154,7 +167,10 @@ internal class VpnMonitor(
         closed = true
         callbacks.detach()
         stopSampling()
-        service.unregisterReceiver(powerEvents)
+        if (receiverRegistered) {
+            runCatching { service.unregisterReceiver(powerEvents) }
+            receiverRegistered = false
+        }
         client.disconnect()
     }
 
@@ -227,6 +243,7 @@ internal class VpnMonitor(
     }
 
     override fun updateClashMode(newMode: String) = kernelThread.execute {
+        if (closed) return@execute
         directMode = newMode == "Direct"
         syncRecovery()
     }

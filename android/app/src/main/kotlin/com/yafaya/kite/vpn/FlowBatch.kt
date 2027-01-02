@@ -26,6 +26,7 @@ internal class FlowBatch {
     @Volatile var hasActive = false
         private set
 
+    @Synchronized
     fun open(id: String, destination: String, outbound: String, rule: String, bytes: Long) {
         // displayDestination 已优先使用嗅探到的域名，端口不参与分组。
         val route = Route(extractSite(destination), outbound, rule)
@@ -43,6 +44,7 @@ internal class FlowBatch {
         hasActive = true
     }
 
+    @Synchronized
     fun update(id: String, delta: Long) {
         if (delta == 0L) return
         val connection = active[id] ?: return
@@ -50,6 +52,7 @@ internal class FlowBatch {
         connection.acc = addToPending(connection.acc, delta)
     }
 
+    @Synchronized
     fun close(id: String, total: Long?) {
         val connection = active.remove(id) ?: return
         hasActive = active.isNotEmpty()
@@ -76,6 +79,7 @@ internal class FlowBatch {
         return acc
     }
 
+    @Synchronized
     fun drain(): List<Map<String, Any>> {
         if (pending.isEmpty()) return emptyList()
         val changes = ArrayList<Map<String, Any>>(pending.size)

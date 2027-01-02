@@ -1,9 +1,15 @@
 package com.yafaya.kite.vpn
 
+import io.flutter.plugin.common.EventChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 class FlowBatchTest {
     @Test fun shortConnectionsKeepTheirFinalBytes() {
@@ -88,5 +94,111 @@ class FlowBatchTest {
 
         batch.update("stream", 300)
         assertEquals(300L, batch.drain().single()["bytes"])
+    }
+
+    @Test fun repeatedOnListenClosesPreviousSessionAndAvoidsListenerLeak() {
+        class FakeSession : FlowSessionHandle {
+            var started = 0
+            var closed = 0
+            var publishes = 0
+
+            override fun start() {
+                started++
+            }
+
+            override fun close() {
+                closed++
+            }
+
+            override fun publishLater() {
+                publishes++
+            }
+        }
+
+        val noOpSink = object : EventChannel.EventSink {
+            override fun success(event: Any?) {}
+            override fun error(errorCode: String?, errorMessage: String?, errorDetails: Any?) {}
+            override fun endOfStream() {}
+        }
+
+        val sessions = mutableListOf<FakeSession>()
+        val channel = FlowChannel {
+            FakeSession().also { sessions += it }
+        }
+        val baselineListeners = VpnState.listenerCount
+
+        try {
+            channel.onListen(null, noOpSink)
+            assertEquals(1, sessions.size)
+            assertEquals(1, sessions[0].started)
+            assertEquals(0, sessions[0].closed)
+            assertEquals(baselineListeners + 1, VpnState.listenerCount)
+
+            // 未调用 onCancel 直接重新订阅: 必须先关闭旧会话且不重复堆积 VpnState 监听器
+            channel.onListen(null, noOpSink)
+            assertEquals(2, sessions.size)
+            assertEquals(1, sessions[0].closed)
+            assertEquals(1, sessions[1].started)
+            assertEquals(0, sessions[1].closed)
+            assertEquals(baselineListeners + 1, VpnState.listenerCount)
+
+            channel.onTraffic(TrafficSample(Bytes(10, 20), Bytes(10, 20)))
+            assertEquals(0, sessions[0].publishes)
+            assertEquals(1, sessions[1].publishes)
+
+            channel.onCancel(null)
+            assertEquals(1, sessions[1].closed)
+            assertEquals(baselineListeners, VpnState.listenerCount)
+        } finally {
+            channel.onCancel(null)
+        }
+    }
+
+    @Test fun concurrentCallbackWritesAndMainThreadDrainsConserveEveryByte() {
+        val batch = FlowBatch()
+        val pool = Executors.newFixedThreadPool(2)
+        val writersDone = AtomicBoolean(false)
+        val drainedBytes = AtomicLong(0L)
+        val startGate = CountDownLatch(1)
+        val totalConnections = 400
+        val perConnectionTotal = 100L
+
+        try {
+            // 模拟 Go JNI 回调线程同步写入连接事件
+            val writer = pool.submit {
+                startGate.await(2, TimeUnit.SECONDS)
+                for (i in 0 until totalConnections) {
+                    val id = "c-$i"
+                    batch.open(id, "concurrent.example:${1000 + (i % 8)}", "n1", "rule", 15L)
+                    batch.update(id, 25L)
+                    batch.update(id, 30L)
+                    batch.close(id, perConnectionTotal)
+                }
+                writersDone.set(true)
+            }
+            // 模拟主线程并发读取 hasChanges 并 drain()
+            val drainer = pool.submit {
+                startGate.await(2, TimeUnit.SECONDS)
+                while (!writersDone.get() || batch.hasChanges) {
+                    if (batch.hasChanges) {
+                        for (item in batch.drain()) {
+                            drainedBytes.addAndGet(item["bytes"] as Long)
+                        }
+                    }
+                }
+            }
+            startGate.countDown()
+            writer.get(5, TimeUnit.SECONDS)
+            drainer.get(5, TimeUnit.SECONDS)
+            for (item in batch.drain()) {
+                drainedBytes.addAndGet(item["bytes"] as Long)
+            }
+
+            assertEquals(totalConnections * perConnectionTotal, drainedBytes.get())
+            assertFalse(batch.hasChanges)
+            assertFalse(batch.hasActive)
+        } finally {
+            pool.shutdownNow()
+        }
     }
 }

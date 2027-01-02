@@ -26,6 +26,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -294,6 +295,17 @@ internal class AppIconCache(
     }
 }
 
+/** 引擎解绑与线程池关闭存在并发窗口，统一拦截已关闭执行器的任务投递，避免残余广播或异步调用抛 [RejectedExecutionException]。 */
+internal fun submitIfActive(attached: Boolean, executor: ExecutorService, task: () -> Unit): Boolean {
+    if (!attached || executor.isShutdown) return false
+    return try {
+        executor.execute(task)
+        true
+    } catch (_: RejectedExecutionException) {
+        false
+    }
+}
+
 class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
@@ -302,16 +314,16 @@ class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var listCache: AppListCache
     private lateinit var iconCache: AppIconCache
     private var receiverRegistered = false
+    @Volatile private var attached = false
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
+            if (!attached) return
             val pkg = intent.data?.schemeSpecificPart
             listCache.invalidate()
             if (!pkg.isNullOrEmpty()) {
                 iconCache.evictMemory(pkg)
-                if (!executor.isShutdown) {
-                    executor.execute { iconCache.deleteDiskFiles(pkg) }
-                }
+                submitIfActive(attached, executor) { iconCache.deleteDiskFiles(pkg) }
             }
         }
     }
@@ -333,6 +345,7 @@ class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
             load = ::scanInstalledApps,
             onStampsUpdated = iconCache::updateStamps,
         )
+        attached = true
         context.registerReceiver(
             packageReceiver,
             IntentFilter().apply {
@@ -348,6 +361,7 @@ class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        attached = false
         channel.setMethodCallHandler(null)
         if (receiverRegistered) {
             runCatching { context.unregisterReceiver(packageReceiver) }
@@ -358,12 +372,14 @@ class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "list" -> executor.execute {
-                try {
-                    val apps = listCache.getOrLoad(Locale.getDefault())
-                    mainHandler.post { result.success(apps) }
-                } catch (e: Exception) {
-                    mainHandler.post { result.error("LIST_FAILED", e.message, null) }
+            "list" -> {
+                submitIfActive(attached, executor) {
+                    try {
+                        val apps = listCache.getOrLoad(Locale.getDefault())
+                        mainHandler.post { if (attached) result.success(apps) }
+                    } catch (e: Exception) {
+                        mainHandler.post { if (attached) result.error("LIST_FAILED", e.message, null) }
+                    }
                 }
             }
             "icon" -> {
@@ -372,12 +388,12 @@ class AppsChannel : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(cached)
                     return
                 }
-                executor.execute {
+                submitIfActive(attached, executor) {
                     try {
                         val bytes = iconCache.getOrLoad(packageName)
-                        mainHandler.post { result.success(bytes) }
+                        mainHandler.post { if (attached) result.success(bytes) }
                     } catch (e: Exception) {
-                        mainHandler.post { result.error("ICON_FAILED", e.message, null) }
+                        mainHandler.post { if (attached) result.error("ICON_FAILED", e.message, null) }
                     }
                 }
             }

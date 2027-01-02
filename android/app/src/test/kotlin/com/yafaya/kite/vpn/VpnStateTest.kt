@@ -12,6 +12,8 @@ class VpnStateTest {
             }
         }
         VpnState.addListener(listener)
+        // 重复注册同一实例（例如部分 ROM 磁贴连续回调两次 onStartListening）不应导致重复推送
+        VpnState.addListener(listener)
         try {
             VpnState.publish(VpnStatus.starting)
             VpnState.publish(VpnStatus.stopping)

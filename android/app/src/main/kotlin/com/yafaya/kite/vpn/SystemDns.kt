@@ -78,22 +78,37 @@ internal class HedgedDns<N : Any>(
     private val sendQuery: (network: N, message: ByteArray, bypassCache: Boolean, callback: DnsQueryCallback) -> (() -> Unit),
     private val waitMillis: LongArray = HEDGED_WAIT_MILLIS,
     private val handoverGraceMillis: Long = HANDOVER_GRACE_MILLIS,
+    private val totalBudgetMillis: Long = waitMillis.sum(),
 ) {
+    private class NetworkRound<N : Any>(
+        val network: N,
+        val inFlight: AtomicInteger = AtomicInteger(),
+    )
+
     fun exchange(ctx: DnsExchange, message: ByteArray) {
         var initialNetwork = currentNetwork()
         if (initialNetwork == null) {
             ctx.errorCode(SERVER_FAILURE)
             return
         }
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(totalBudgetMillis)
+        fun remainingMillis(): Long {
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            return if (remainingNanos <= 0L) 0L else (remainingNanos + 999_999L) / 1_000_000L
+        }
+
         val done = CountDownLatch(1)
         val answered = AtomicBoolean()
         val currentStepWake = AtomicReference<CountDownLatch?>()
+        fun wakeCurrentStep() {
+            currentStepWake.get()?.countDown()
+        }
         // 只认最先到的结果: 返回之后内核就会读 ctx, 不能再写.
         fun finish(write: () -> Unit) {
             if (!answered.compareAndSet(false, true)) return
             write()
             done.countDown()
-            currentStepWake.get()?.countDown()
+            wakeCurrentStep()
         }
         ctx.onCancel { finish {} }
 
@@ -105,59 +120,96 @@ internal class HedgedDns<N : Any>(
         }
 
         try {
-            val activeQueriedNetwork = AtomicReference<N?>()
-            val inFlight = AtomicInteger()
-            var graceUsed = false
+            val activeRound = AtomicReference<NetworkRound<N>?>()
+            val graceUsed = AtomicBoolean(false)
+            val queriedNetworks = HashSet<N>()
+            var networkAttempt = 0
+            var switchedNetwork = false
+
             // 系统要等 5 秒才重发丢掉的包, 内核又会让同一域名的重试一起等, 所以这里按阶梯提前对冲重发并动态跟随最新网络.
-            for (attempt in waitMillis.indices) {
-                if (answered.get()) break
-                var network = if (attempt == 0) initialNetwork else currentNetwork()
-                initialNetwork = null
+            while (!answered.get()) {
+                var network = if (activeRound.get() == null && initialNetwork != null) {
+                    initialNetwork.also { initialNetwork = null }
+                } else {
+                    currentNetwork()
+                }
                 if (network == null) {
-                    if (!graceUsed && handoverGraceMillis > 0L) {
-                        graceUsed = true
-                        if (done.await(handoverGraceMillis, TimeUnit.MILLISECONDS)) break
+                    activeRound.set(null)
+                    cancelPending()
+                    val budgetMs = remainingMillis()
+                    if (handoverGraceMillis > 0L && budgetMs > 0L && graceUsed.compareAndSet(false, true)) {
+                        if (done.await(minOf(handoverGraceMillis, budgetMs), TimeUnit.MILLISECONDS)) break
                         network = currentNetwork()
                     }
                     if (network == null) break
                 }
-                val previousNetwork = activeQueriedNetwork.getAndSet(network)
-                val sameNetwork = network == previousNetwork
-                if (!sameNetwork && previousNetwork != null) {
-                    inFlight.set(0)
-                    cancelPending()
+
+                val previousRound = activeRound.get()
+                val sameNetwork = previousRound?.network == network
+                val round: NetworkRound<N>
+                if (sameNetwork) {
+                    if (networkAttempt >= waitMillis.size) {
+                        // 末轮等待结束瞬间若恰好切到新网络且仍在总预算内, 下一轮立即向新网络发包.
+                        val latest = currentNetwork()
+                        if (latest != null && latest != network && latest !in queriedNetworks && remainingMillis() > 0L) {
+                            continue
+                        }
+                        break
+                    }
+                    if (switchedNetwork && remainingMillis() <= 0L) break
+                    round = previousRound
+                } else {
+                    if (queriedNetworks.isNotEmpty()) {
+                        if (network in queriedNetworks || remainingMillis() <= 0L) break
+                        switchedNetwork = true
+                        activeRound.set(null)
+                        cancelPending()
+                    }
+                    networkAttempt = 0
+                    round = NetworkRound(network)
+                    activeRound.set(round)
+                    queriedNetworks.add(network)
                 }
 
                 val stepWake = CountDownLatch(1)
                 currentStepWake.set(stepWake)
                 if (answered.get()) break
 
-                val queryNetwork = network
-                inFlight.incrementAndGet()
+                val attemptIndex = networkAttempt
+                networkAttempt++
+                round.inFlight.incrementAndGet()
                 // 同一网络重发时跳过系统缓存, 否则系统会让它等前一次的结果; 切到新网络首次查询可命中新网络缓存.
                 val cancel = sendQuery(
-                    queryNetwork,
+                    network,
                     message,
                     sameNetwork,
                     object : DnsQueryCallback {
                         override fun onAnswer(answer: ByteArray, rcode: Int) {
                             finish { if (rcode == 0) ctx.rawSuccess(answer) else ctx.errorCode(rcode) }
-                            stepWake.countDown()
                         }
 
                         override fun onError() {
+                            if (activeRound.get() !== round) return
+                            val remaining = round.inFlight.decrementAndGet()
                             val latest = currentNetwork()
-                            if (activeQueriedNetwork.get() != queryNetwork) return
-                            val remaining = inFlight.decrementAndGet()
+                            if (activeRound.get() !== round) return
                             when {
-                                // 底层已切到新网络: 立即唤醒循环向新网络发包, 不让失效旧网络的报错误杀解析.
-                                latest != null && latest != queryNetwork -> stepWake.countDown()
-                                // 刚断网且还有重试机会: 进入一次切网宽限窗口, 若恢复蜂窝则继续, 否则快速失败.
-                                latest == null && !graceUsed && attempt + 1 < waitMillis.size -> stepWake.countDown()
-                                // 同一网络仍有其他对冲请求在途时等其结果; 全部失败则立即返回 SERVFAIL.
+                                // 底层已切到尚未查询的新网络且仍在总时间预算内: 立即唤醒当前等待轮次向新网络发包.
+                                latest != null && latest != round.network && latest !in queriedNetworks && remainingMillis() > 0L ->
+                                    wakeCurrentStep()
+                                // 刚断网且仍有宽限预算: 唤醒主循环进入一次切网宽限窗口, 若恢复蜂窝则继续, 否则快速失败.
+                                latest == null && !graceUsed.get() && handoverGraceMillis > 0L && remainingMillis() > 0L ->
+                                    wakeCurrentStep()
+                                // 同一网络仍有其他对冲请求在途时等其结果; 全部失败且未切向新网络则立即返回 SERVFAIL.
                                 remaining <= 0 -> {
-                                    finish { ctx.errorCode(SERVER_FAILURE) }
-                                    stepWake.countDown()
+                                    val recheck = currentNetwork()
+                                    val hasNewNetwork = recheck != null && recheck != round.network && recheck !in queriedNetworks
+                                    val canUseGrace = recheck == null && !graceUsed.get() && handoverGraceMillis > 0L
+                                    if ((hasNewNetwork || canUseGrace) && remainingMillis() > 0L) {
+                                        wakeCurrentStep()
+                                    } else {
+                                        finish { ctx.errorCode(SERVER_FAILURE) }
+                                    }
                                 }
                             }
                         }
@@ -165,7 +217,16 @@ internal class HedgedDns<N : Any>(
                 )
                 cancels.add(cancel)
                 if (answered.get()) break
-                stepWake.await(waitMillis[attempt], TimeUnit.MILLISECONDS)
+
+                val plannedWaitMs = waitMillis[attemptIndex]
+                val waitMs = if (switchedNetwork) {
+                    val budgetMs = remainingMillis()
+                    if (budgetMs <= 0L) break
+                    minOf(plannedWaitMs, budgetMs)
+                } else {
+                    plannedWaitMs
+                }
+                stepWake.await(waitMs, TimeUnit.MILLISECONDS)
             }
             finish { ctx.errorCode(SERVER_FAILURE) }
         } finally {

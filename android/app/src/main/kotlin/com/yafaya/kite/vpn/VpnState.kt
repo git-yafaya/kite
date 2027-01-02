@@ -81,12 +81,15 @@ internal object VpnState {
     }
 
     fun addListener(listener: VpnListener) {
-        listeners += listener
+        if (listener !in listeners) listeners += listener
     }
 
     fun removeListener(listener: VpnListener) {
         listeners -= listener
     }
+
+    internal val listenerCount: Int
+        get() = listeners.size
 
     // 监听者可能在回调里注销自己
     private fun notify(event: VpnListener.() -> Unit) = listeners.toList().forEach(event)

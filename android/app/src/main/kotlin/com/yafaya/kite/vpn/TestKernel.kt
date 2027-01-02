@@ -10,8 +10,10 @@ import io.nekohasekai.libbox.TunOptions
 /** 只在 [kernelThread] 里调用. */
 object TestKernel {
     private var server: CommandServer? = null
+    private var platform: TestPlatform? = null
 
     fun start(context: Context, config: String) {
+        stop()
         setupLibbox(context)
         val platform = TestPlatform(context)
         val server = Libbox.newCommandServer(platform, platform)
@@ -19,8 +21,10 @@ object TestKernel {
             server.startOrReloadService(config, OverrideOptions())
         } catch (e: Exception) {
             server.close()
+            platform.networkMonitor.stop()
             throw e
         }
+        this.platform = platform
         this.server = server
     }
 
@@ -31,6 +35,8 @@ object TestKernel {
             it.close()
         }
         server = null
+        platform?.networkMonitor?.stop()
+        platform = null
     }
 }
 

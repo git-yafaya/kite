@@ -3,11 +3,14 @@ package com.yafaya.kite.vpn
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -25,25 +28,36 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         const val WAITING_FOR_PERMISSION = "kite.vpn.waitingForPermission"
     }
 
+    private lateinit var appContext: Context
+    private lateinit var mainHandler: Handler
     private lateinit var methodChannel: MethodChannel
     private lateinit var statusChannel: EventChannel
     private lateinit var flowChannel: EventChannel
     private val flows = FlowChannel()
+    private val launchListeners = mutableListOf<VpnListener>()
     private var binding: ActivityPluginBinding? = null
     private var listener: VpnListener? = null
+    @Volatile private var attached = false
 
     // 等待用户授权时暂存的启动请求
     private var pendingStart: Pair<MethodCall, MethodChannel.Result>? = null
     private var waitingForPermission = false
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        appContext = engine.applicationContext
+        mainHandler = Handler(Looper.getMainLooper())
+        attached = true
         methodChannel = MethodChannel(engine.binaryMessenger, "kite/vpn").apply { setMethodCallHandler(this@VpnChannel) }
         statusChannel = EventChannel(engine.binaryMessenger, "kite/vpn/status").apply { setStreamHandler(this@VpnChannel) }
         flowChannel = EventChannel(engine.binaryMessenger, "kite/vpn/flows").apply { setStreamHandler(flows) }
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        attached = false
+        pendingStart = null
         stopListening()
+        launchListeners.toList().forEach(VpnState::removeListener)
+        launchListeners.clear()
         flows.onCancel(null)
         flowChannel.setStreamHandler(null)
         methodChannel.setMethodCallHandler(null)
@@ -53,12 +67,16 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        val activity = binding!!.activity
+        val context = if (::appContext.isInitialized) appContext else binding?.activity?.applicationContext
+        if (context == null) return result.error("NO_CONTEXT", "插件尚未就绪", null)
         when (call.method) {
             "start" -> {
-                val permission = VpnService.prepare(activity)
+                val activity = binding?.activity
+                val permission = VpnService.prepare(activity ?: context)
                 if (permission == null) {
-                    launch(activity, call, result)
+                    launch(context, activity, call, result)
+                } else if (activity == null) {
+                    result.error("NO_ACTIVITY", "界面未就绪，无法弹出 VPN 授权框", null)
                 } else {
                     pendingStart = call to result
                     // 进程重建后，自动连接复用任务中原有的系统确认框。
@@ -69,41 +87,41 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
                 }
             }
             "saveConfig" -> {
-                SavedConfig(activity.filesDir).save(call.argument("config")!!, call.argument("nodeNames")!!)
+                SavedConfig(context.filesDir).save(call.argument("config")!!, call.argument("nodeNames")!!)
                 result.success(null)
             }
             "clearConfig" -> {
-                SavedConfig(activity.filesDir).clear()
+                SavedConfig(context.filesDir).clear()
                 result.success(null)
             }
             "stop" -> {
-                KiteVpnService.stop(activity)
+                KiteVpnService.stop(context)
                 result.success(null)
             }
             "checkConfig" -> {
                 val config = call.arguments as String
-                val context = activity.applicationContext
                 kernelThread.execute {
-                    // 只构造配置，不启动服务或触发名单更新。
+                    // 只构造配置，不启动服务或触发名单更新。回调一律切回主线程回复 Flutter。
                     try {
                         setupLibbox(context)
                     } catch (e: Exception) {
-                        result.error("SETUP_FAILED", e.message, null)
+                        mainHandler.post { if (attached) result.error("SETUP_FAILED", e.message, null) }
                         return@execute
                     }
                     try {
                         Libbox.checkConfig(config)
-                        result.success(null)
+                        mainHandler.post { if (attached) result.success(null) }
                     } catch (e: Exception) {
-                        result.error("INVALID_CONFIG", e.message, null)
+                        mainHandler.post { if (attached) result.error("INVALID_CONFIG", e.message, null) }
                     }
                 }
             }
             "startTest" -> {
                 val config = call.arguments as String
                 kernelThread.execute {
-                    val error = runCatching { TestKernel.start(activity.applicationContext, config) }.exceptionOrNull()
-                    activity.runOnUiThread {
+                    val error = runCatching { TestKernel.start(context, config) }.exceptionOrNull()
+                    mainHandler.post {
+                        if (!attached) return@post
                         if (error == null) result.success(null) else result.error("TEST_FAILED", error.message, null)
                     }
                 }
@@ -114,7 +132,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
             }
             "versions" -> result.success(
                 mapOf(
-                    "app" to activity.packageManager.getPackageInfo(activity.packageName, 0).versionName,
+                    "app" to context.packageManager.getPackageInfo(context.packageName, 0).versionName,
                     "core" to Libbox.version(),
                 ),
             )
@@ -128,8 +146,12 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
         // 系统可能把结果交给新进程。旧的 Dart 请求已丢失时，不启动旧配置。
         val (call, result) = pendingStart ?: return true
         pendingStart = null
-        if (resultCode == Activity.RESULT_OK) {
-            launch(binding!!.activity, call, result)
+        val activity = binding?.activity
+        val context = if (::appContext.isInitialized) appContext else activity?.applicationContext
+        if (resultCode == Activity.RESULT_OK && context != null) {
+            launch(context, activity, call, result)
+        } else if (resultCode == Activity.RESULT_OK) {
+            result.error("NO_ACTIVITY", "界面已销毁，请重试", null)
         } else {
             result.error("VPN_DENIED", "VPN permission denied by user", null)
         }
@@ -137,24 +159,29 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     /** 启动服务, 等状态变成 started 或 stopped 后再回复 Dart. */
-    private fun launch(activity: Activity, call: MethodCall, result: MethodChannel.Result) {
+    private fun launch(context: Context, activity: Activity?, call: MethodCall, result: MethodChannel.Result) {
         // 重载时不问, 免得拒绝过的人改一次设置就被问一次. 不等回答, 拒绝了也照常连接
-        if (VpnState.status == VpnStatus.stopped) askForNotifications(activity)
-        VpnState.addListener(object : VpnListener {
+        if (VpnState.status == VpnStatus.stopped && activity != null) askForNotifications(activity)
+        val launchListener = object : VpnListener {
             override fun onStatus(status: VpnStatus) {
                 when (status) {
-                    VpnStatus.started -> result.success(null)
+                    VpnStatus.started -> if (attached) result.success(null)
                     VpnStatus.stopped -> {
                         val error = VpnState.lastError
                         // 用户在重载中主动断开，当前请求到此为止。
-                        if (error == null) result.success(null) else result.error("START_FAILED", error, null)
+                        if (attached) {
+                            if (error == null) result.success(null) else result.error("START_FAILED", error, null)
+                        }
                     }
                     else -> return
                 }
+                launchListeners -= this
                 VpnState.removeListener(this)
             }
-        })
-        KiteVpnService.start(activity, call.argument("config")!!, call.argument("nodeNames")!!)
+        }
+        launchListeners += launchListener
+        VpnState.addListener(launchListener)
+        KiteVpnService.start(context, call.argument("config")!!, call.argument("nodeNames")!!)
     }
 
     /** 被拒绝两次后系统不会再弹. */
@@ -165,6 +192,7 @@ class VpnChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        stopListening()
         val sender = object : VpnListener {
             override fun onStatus(status: VpnStatus) = events.success(status.name)
             override fun onAuto(id: String?) = events.success(mapOf("auto" to id))

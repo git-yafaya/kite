@@ -226,4 +226,147 @@ class SystemDnsTest {
             executor.shutdownNow()
         }
     }
+
+    @Test fun staleFirstAttemptErrorWakesLaterStepImmediatelyOnHandover() {
+        val activeNetwork = AtomicReference<String?>("wifi")
+        val queries = CopyOnWriteArrayList<RecordedQuery>()
+        val wifiCancelled = AtomicInteger()
+        val expected = byteArrayOf(0x21, 0x43)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            val dns = HedgedDns(
+                currentNetwork = activeNetwork::get,
+                sendQuery = { network, _, bypassCache, callback ->
+                    val recorded = RecordedQuery(network, bypassCache, callback)
+                    queries += recorded
+                    if (network == "wifi") {
+                        // 第 0 轮超时进入第 1 轮长等待 (1200ms) 后, 切网且由第 0 轮的旧查询触发 onError
+                        if (queries.size == 2) {
+                            executor.schedule({
+                                activeNetwork.set("5g")
+                                queries[0].callback.onError()
+                            }, 20L, TimeUnit.MILLISECONDS)
+                        }
+                        ({ wifiCancelled.incrementAndGet() })
+                    } else {
+                        callback.onAnswer(expected, 0)
+                        ({})
+                    }
+                },
+                waitMillis = longArrayOf(25L, 1_200L, 1_200L, 1_200L),
+                handoverGraceMillis = 50L,
+            )
+            val ctx = FakeExchange()
+            val start = System.nanoTime()
+            dns.exchange(ctx, byteArrayOf(1))
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+
+            assertArrayEquals(expected, ctx.answer)
+            assertNull(ctx.error)
+            assertEquals(
+                listOf("wifi" to false, "wifi" to true, "5g" to false),
+                queries.map { it.network to it.bypassCache },
+            )
+            assertEquals(2, wifiCancelled.get())
+            assertTrue("旧轮次 onError 必须敲响 currentStepWake 立即切网, 耗时=${elapsedMs}ms", elapsedMs < 400L)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun handoverDuringFinalAttemptStillQueriesNewNetworkWithinTotalBudget() {
+        val activeNetwork = AtomicReference<String?>("wifi")
+        val queries = CopyOnWriteArrayList<RecordedQuery>()
+        val wifiCancelled = AtomicInteger()
+        val cellAttempts = AtomicInteger()
+        val expected = byteArrayOf(0x7A, 0x7B)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            val dns = HedgedDns(
+                currentNetwork = activeNetwork::get,
+                sendQuery = { network, _, bypassCache, callback ->
+                    val recorded = RecordedQuery(network, bypassCache, callback)
+                    queries += recorded
+                    if (network == "wifi") {
+                        // 走到最后一轮 (attempt == 3) 等待期间发生 Wi-Fi -> 5G 切网并由第 0 轮旧查询报错唤醒
+                        if (queries.size == 4) {
+                            executor.schedule({
+                                activeNetwork.set("5g")
+                                queries[0].callback.onError()
+                            }, 20L, TimeUnit.MILLISECONDS)
+                        }
+                        ({ wifiCancelled.incrementAndGet() })
+                    } else {
+                        // 新 5G 网络首包也丢了, 第二次对冲重发才返回结果
+                        if (cellAttempts.incrementAndGet() == 2) {
+                            callback.onAnswer(expected, 0)
+                        }
+                        ({})
+                    }
+                },
+                waitMillis = longArrayOf(20L, 25L, 30L, 1_000L),
+                handoverGraceMillis = 50L,
+            )
+            val ctx = FakeExchange()
+            val start = System.nanoTime()
+            dns.exchange(ctx, byteArrayOf(2))
+            val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+
+            assertArrayEquals(expected, ctx.answer)
+            assertNull(ctx.error)
+            assertEquals(4, wifiCancelled.get())
+            assertEquals(
+                listOf(
+                    "wifi" to false,
+                    "wifi" to true,
+                    "wifi" to true,
+                    "wifi" to true,
+                    "5g" to false,
+                    "5g" to true,
+                ),
+                queries.map { it.network to it.bypassCache },
+            )
+            assertTrue("末轮切网后应立即查询新网络并完成对冲恢复, 耗时=${elapsedMs}ms", elapsedMs < 500L)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun breakBeforeMakeInFinalAttemptSurvivesBurstErrorsFromAllInFlightQueries() {
+        val activeNetwork = AtomicReference<String?>("wifi")
+        val wifiCallbacks = CopyOnWriteArrayList<DnsQueryCallback>()
+        val expected = byteArrayOf(0x33, 0x44)
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            val dns = HedgedDns(
+                currentNetwork = activeNetwork::get,
+                sendQuery = { network, _, _, callback ->
+                    if (network == "wifi") {
+                        wifiCallbacks += callback
+                        if (wifiCallbacks.size == 4) {
+                            // 末轮 4 个在途请求同时遇断网连环报错, 蜂窝在宽限期内上线
+                            executor.schedule({
+                                activeNetwork.set(null)
+                                wifiCallbacks.forEach { it.onError() }
+                            }, 15L, TimeUnit.MILLISECONDS)
+                            executor.schedule({ activeNetwork.set("5g") }, 35L, TimeUnit.MILLISECONDS)
+                        }
+                    } else {
+                        callback.onAnswer(expected, 0)
+                    }
+                    ({})
+                },
+                waitMillis = longArrayOf(15L, 15L, 15L, 800L),
+                handoverGraceMillis = 80L,
+            )
+            val ctx = FakeExchange()
+            dns.exchange(ctx, byteArrayOf(9))
+
+            assertArrayEquals(expected, ctx.answer)
+            assertNull(ctx.error)
+            assertEquals(1, ctx.writes.get())
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 }

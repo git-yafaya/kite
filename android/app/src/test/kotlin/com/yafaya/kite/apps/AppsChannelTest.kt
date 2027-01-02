@@ -200,4 +200,24 @@ class AppsChannelTest {
             pool.shutdownNow()
         }
     }
+
+    @Test fun submitIfActiveRejectsDetachedOrShutdownExecutorWithoutThrowing() {
+        val ran = AtomicInteger(0)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            assertFalse(submitIfActive(attached = false, executor = pool) { ran.incrementAndGet() })
+            val latch = CountDownLatch(1)
+            assertTrue(submitIfActive(attached = true, executor = pool) {
+                ran.incrementAndGet()
+                latch.countDown()
+            })
+            assertTrue(latch.await(2, TimeUnit.SECONDS))
+            pool.shutdown()
+            // 线程池已 shutdown 后收到残余广播或调用时，安全返回 false 而绝不抛 RejectedExecutionException
+            assertFalse(submitIfActive(attached = true, executor = pool) { ran.incrementAndGet() })
+            assertEquals(1, ran.get())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }

@@ -4,6 +4,8 @@ package com.yafaya.kite.system
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
@@ -46,15 +48,20 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     private class Pending(val result: MethodChannel.Result, val bytes: ByteArray?)
 
     private lateinit var channel: MethodChannel
+    private lateinit var mainHandler: Handler
     private var binding: ActivityPluginBinding? = null
     private var pending: Pending? = null
+    @Volatile private var attached = false
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        mainHandler = Handler(Looper.getMainLooper())
+        attached = true
         channel = MethodChannel(engine.binaryMessenger, "kite/backup")
         channel.setMethodCallHandler(this)
     }
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
+        attached = false
         channel.setMethodCallHandler(null)
         pending = null
     }
@@ -74,6 +81,7 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (pending != null) return result.error("BACKUP_BUSY", "文件选择器已打开", null)
+        val activity = binding?.activity ?: return result.error("NO_ACTIVITY", "界面未就绪", null)
         val intent = when (call.method) {
             "save" -> Intent(Intent.ACTION_CREATE_DOCUMENT).putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
             "pick" -> Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -88,7 +96,7 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
         intent.type = if (bytes == null) "*/*" else "application/json"
         pending = Pending(result, bytes)
         try {
-            binding!!.activity.startActivityForResult(intent, if (bytes == null) REQUEST_PICK else REQUEST_SAVE)
+            activity.startActivityForResult(intent, if (bytes == null) REQUEST_PICK else REQUEST_SAVE)
         } catch (_: ActivityNotFoundException) {
             pending = null
             result.error("NO_PICKER", "系统没有可用的文件选择器", null)
@@ -99,7 +107,10 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
         if (requestCode != REQUEST_SAVE && requestCode != REQUEST_PICK) return false
         val task = pending
         if (task == null) {
-            interruptedMessage(requestCode, resultCode)?.let { Toast.makeText(binding!!.activity, it, Toast.LENGTH_LONG).show() }
+            val activity = binding?.activity
+            if (activity != null) {
+                interruptedMessage(requestCode, resultCode)?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+            }
             return true
         }
         pending = null
@@ -113,23 +124,29 @@ class BackupChannel : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
             task.result.error("NO_DOCUMENT", "系统未返回文件位置", null)
             return true
         }
-        val resolver = binding!!.activity.contentResolver
+        val activity = binding?.activity
+        if (activity == null) {
+            task.result.error("NO_ACTIVITY", "界面已销毁，请重试", null)
+            return true
+        }
+        val resolver = activity.contentResolver
         thread(name = "kite-backup") {
             try {
                 if (bytes == null) {
                     val input = resolver.openInputStream(uri) ?: throw IOException()
-                    task.result.success(input.use(::readBackupBytes))
+                    val payload = input.use(::readBackupBytes)
+                    mainHandler.post { if (attached) task.result.success(payload) }
                 } else {
                     val output = resolver.openOutputStream(uri, "wt") ?: throw IOException()
                     output.use { it.write(bytes) }
-                    task.result.success(true)
+                    mainHandler.post { if (attached) task.result.success(true) }
                 }
             } catch (_: BackupTooLarge) {
-                task.result.error("BACKUP_SIZE", "文件超过 8 MiB，请选择 Kite 导出的备份", null)
+                mainHandler.post { if (attached) task.result.error("BACKUP_SIZE", "文件超过 8 MiB，请选择 Kite 导出的备份", null) }
             } catch (_: IOException) {
-                task.result.error("BACKUP_IO", if (bytes == null) "读取备份失败" else "写入备份失败", null)
+                mainHandler.post { if (attached) task.result.error("BACKUP_IO", if (bytes == null) "读取备份失败" else "写入备份失败", null) }
             } catch (_: SecurityException) {
-                task.result.error("BACKUP_ACCESS", "没有权限访问所选文件", null)
+                mainHandler.post { if (attached) task.result.error("BACKUP_ACCESS", "没有权限访问所选文件", null) }
             }
         }
         return true
