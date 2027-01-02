@@ -543,7 +543,18 @@ void main() {
       await state.saveSiteRule(SiteRule(site: site, direct: direct));
       expect(state.siteRules.map((r) => r.site), ['2001:db8::2', site]);
       final rules = launchConfig(calls.last)['route']['rules'] as List;
-      final ips = rules.where((r) => r['ip_cidr'] != null);
+      final sniffIndex = rules.indexWhere((r) => r['action'] == 'sniff');
+      final preSniffDirectIps = rules
+          .sublist(0, sniffIndex)
+          .where((r) => r['clash_mode'] == 'Rule' && r['ip_cidr'] != null)
+          .single['ip_cidr'];
+      expect(
+        preSniffDirectIps,
+        direct ? ['$full/128', '2001:db8::2/128'] : ['2001:db8::2/128'],
+      );
+      final ips = rules
+          .sublist(sniffIndex + 1)
+          .where((r) => r['ip_cidr'] != null);
       expect(ips, hasLength(2));
       expect(
         ips.singleWhere((r) => r['ip_cidr'] == '$site/128')['outbound'],
