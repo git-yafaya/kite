@@ -70,11 +70,11 @@ class AppState extends ChangeNotifier {
     final api = ClashApi(address: _clashAddress, secret: secret);
     final state = AppState._(prefs, VpnChannel(), api);
     // 清空应用数据会删掉偏好，但系统可能仍启用开机接收器。缺省的关闭也要同步。
-    await state._system.setConnectOnBoot(state.connectOnBoot);
-    if (state.hiddenFromRecents) {
-      await state._system.setHiddenFromRecents(true);
-    }
-    await state._updates.restore();
+    await Future.wait([
+      state._system.setConnectOnBoot(state.connectOnBoot),
+      if (state.hiddenFromRecents) state._system.setHiddenFromRecents(true),
+      state._updates.restore(),
+    ]);
     return state;
   }
 
@@ -172,8 +172,11 @@ class AppState extends ChangeNotifier {
   /// 各节点的出口 IP. 没测过的节点不在表里, 值为 null 表示测试失败.
   Map<String, ExitIp?> get exits => _tests.exits;
 
+  /// 按节点 id 做 O(1) 查找; [id] 为 null 或不存在时返回 null.
+  Node? nodeById(String? id) => _store.byId(id);
+
   /// 选中 "自动" 时内核实际使用的节点.
-  Node? get autoPick => nodes.where((node) => node.id == _autoPick).firstOrNull;
+  Node? get autoPick => _store.byId(_autoPick);
 
   Future<void> connect() => _controller.apply(VpnChange.connect);
 
@@ -214,10 +217,11 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> _config(
     List<Node> nodes,
     String selected,
-    Settings settings,
-  ) => buildConfig(
+    Settings settings, {
+    required bool hasSelected,
+  }) => buildConfig(
     nodes: nodes,
-    selected: nodes.any((node) => node.id == selected) ? selected : autoTag,
+    selected: hasSelected ? selected : autoTag,
     mode: settings.mode,
     clashAddress: _clashAddress,
     clashSecret: _api.secret,
@@ -229,7 +233,10 @@ class AppState extends ChangeNotifier {
 
   /// 恢复 [backup] 时, 连同里面的选择和设置一起检查.
   Future<void> _checkNodes(List<Node> candidates, [Backup? backup]) async {
+    final target = backup?.selected ?? selected;
+    var hasSelected = false;
     for (final node in candidates) {
+      if (node.id == target) hasSelected = true;
       try {
         checkNodeFields(node.outbound);
       } on FormatException catch (error) {
@@ -238,8 +245,9 @@ class AppState extends ChangeNotifier {
     }
     final config = _config(
       candidates,
-      backup?.selected ?? selected,
+      target,
       backup?.settings ?? _settings,
+      hasSelected: hasSelected,
     );
     try {
       await _vpn.checkConfig(jsonEncode(config));
@@ -257,7 +265,14 @@ class AppState extends ChangeNotifier {
   Future<LaunchConfig?> _launchConfig() async {
     if (nodes.isEmpty) return null;
     return (
-      json: jsonEncode(_config(nodes, selected, _settings)),
+      json: jsonEncode(
+        _config(
+          nodes,
+          selected,
+          _settings,
+          hasSelected: _store.byId(selected) != null,
+        ),
+      ),
       names: {for (final node in nodes) node.id: node.name},
       mode: mode,
       selected: selected,
@@ -351,9 +366,18 @@ class AppState extends ChangeNotifier {
 
   Future<void> _updateSiteRules(List<SiteRule> rules) async {
     // 没有实际变化就不重载内核, 免得断一下.
-    if (jsonEncode(rules) == jsonEncode(siteRules)) return;
+    if (_sameSiteRules(rules, siteRules)) return;
     await _change(_settings.copyWith(siteRules: rules));
     await _controller.apply(VpnChange.reload);
+  }
+
+  static bool _sameSiteRules(List<SiteRule> a, List<SiteRule> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].site != b[i].site || a[i].direct != b[i].direct) return false;
+    }
+    return true;
   }
 
   Future<void> setBlockAds(bool value) async {
@@ -419,7 +443,14 @@ class AppState extends ChangeNotifier {
         notifyListeners();
       case TrafficSample(:final speed, :final total):
         if (status != VpnStatus.started) return;
-        final history = _traffic.value.history;
+        final current = _traffic.value;
+        final history = current.history;
+        if (speed == _noTraffic &&
+            total == current.total &&
+            history.length == trafficHistoryLength &&
+            history.every((point) => point == _noTraffic)) {
+          return;
+        }
         final overflow = history.length + 1 - trafficHistoryLength;
         _traffic.value = (
           history: [...history.skip(max(0, overflow)), speed],
@@ -431,6 +462,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _statusSubscription.cancel();
+    _tests.dispose();
     _traffic.dispose();
     _updates.dispose();
     _api.close();

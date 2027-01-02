@@ -19,26 +19,37 @@ class SubscriptionCancelled extends SubscriptionException {
 
 class NodeStore {
   NodeStore(this._prefs, this._check, this._changed, this._apply)
-    : nodes = [
-        for (final row in jsonDecode(_prefs.getString('nodes') ?? '[]') as List)
-          Node.fromJson(row as Map<String, dynamic>),
-      ],
-      subscriptions = [
+    : subscriptions = [
         for (final row
             in jsonDecode(_prefs.getString('subscriptions') ?? '[]') as List)
           Subscription.fromJson(row as Map<String, dynamic>),
       ],
       _refreshedAt =
           (jsonDecode(_prefs.getString('refreshed_at') ?? '{}') as Map).cast(),
-      selected = _prefs.getString('selected') ?? autoTag;
+      selected = _prefs.getString('selected') ?? autoTag {
+    _setNodes([
+      for (final row in jsonDecode(_prefs.getString('nodes') ?? '[]') as List)
+        Node.fromJson(row as Map<String, dynamic>),
+    ]);
+  }
 
   final SharedPreferences _prefs;
   final Future<void> Function(List<Node>) _check;
   final void Function() _changed;
   final Future<void> Function() _apply;
-  List<Node> nodes;
+  late List<Node> _nodes;
+  late Map<String, Node> _byId;
+  List<Node> get nodes => _nodes;
   List<Subscription> subscriptions;
   String selected;
+
+  /// 按节点 id 做 O(1) 查找; [id] 为 null 或不存在时返回 null.
+  Node? byId(String? id) => id == null ? null : _byId[id];
+
+  void _setNodes(List<Node> next) {
+    _nodes = List.unmodifiable(next);
+    _byId = {for (final node in _nodes) node.id: node};
+  }
 
   /// 订阅 id -> 上次刷新成功的毫秒时间戳. 只用于自动刷新, 不进备份.
   final Map<String, int> _refreshedAt;
@@ -60,9 +71,10 @@ class NodeStore {
   }
 
   Future<void> save(Node node) => _edit(() {
-    final index = nodes.indexWhere((other) => other.id == node.id);
-    final next = index < 0 ? [...nodes, node] : ([...nodes]..[index] = node);
-    return _save(next);
+    if (!_byId.containsKey(node.id)) return _save([..._nodes, node]);
+    return _save([
+      for (final other in _nodes) other.id == node.id ? node : other,
+    ]);
   });
 
   Future<void> remove(String id) => _edit(
@@ -208,17 +220,15 @@ class NodeStore {
     List<Subscription>? sources,
     String? selection,
   }) async {
-    nodes = next;
+    _setNodes(next);
     if (sources != null) subscriptions = sources;
     final previous = selected;
-    selected =
-        selection ??
-        (nodes.any((node) => node.id == previous) ? previous : autoTag);
+    selected = selection ?? (_byId.containsKey(previous) ? previous : autoTag);
     if (sources != null) {
       await _prefs.setString('subscriptions', jsonEncode(sources));
     }
     if (previous != selected) await _prefs.setString('selected', selected);
-    await _prefs.setString('nodes', jsonEncode(nodes));
+    await _prefs.setString('nodes', jsonEncode(_nodes));
     return true;
   }
 }

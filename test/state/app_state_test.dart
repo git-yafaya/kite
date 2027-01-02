@@ -1154,4 +1154,195 @@ void main() {
     await pumpEventQueue();
     expect(state.traffic.value.history, isEmpty);
   });
+
+  test('流量曲线装满 60 个零速点且总量不变时静置短路，不重复分配列表或通知重绘', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    statusSink.success('started');
+    await pumpEventQueue();
+
+    var trafficChanges = 0;
+    state.traffic.addListener(() => trafficChanges++);
+
+    // 先产生一笔真实流量，再连续推送 60 个零速样本把旧非零点滑出窗口。
+    sample(128, 256, 128, 256);
+    for (var i = 0; i < trafficHistoryLength; i++) {
+      sample(0, 0, 128, 256);
+    }
+    await pumpEventQueue();
+    expect(trafficChanges, trafficHistoryLength + 1);
+    final settledHistory = state.traffic.value.history;
+    expect(settledHistory, hasLength(trafficHistoryLength));
+    expect(settledHistory.every((p) => p == (up: 0, down: 0)), isTrue);
+
+    // 此后持续静置：不再触发通知，也不再分配新的 List<Traffic>。
+    for (var i = 0; i < 20; i++) {
+      sample(0, 0, 128, 256);
+    }
+    await pumpEventQueue();
+    expect(trafficChanges, trafficHistoryLength + 1);
+    expect(identical(state.traffic.value.history, settledHistory), isTrue);
+
+    // 若重开快照带来新的累计总量（即便当前瞬时速度为 0），仍正常同步总量。
+    sample(0, 0, 512, 1024);
+    await pumpEventQueue();
+    expect(trafficChanges, trafficHistoryLength + 2);
+    expect(state.traffic.value.total, (up: 512, down: 1024));
+
+    // 恢复流量后立即继续推进曲线。
+    sample(64, 32, 576, 1056);
+    await pumpEventQueue();
+    expect(trafficChanges, trafficHistoryLength + 3);
+    expect(state.traffic.value.history.last, (up: 64, down: 32));
+  });
+
+  test('nodeById 与 autoPick 全程保持 O(1) 哈希索引与节点列表严格同步', () async {
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.nodeById(null), isNull);
+    expect(state.nodeById('missing'), isNull);
+
+    await state.importText('hy2://a@x.com#one\nhy2://b@y.com#two');
+    final [one, two] = state.nodes;
+    expect(state.nodeById(one.id), same(one));
+    expect(state.nodeById(two.id), same(two));
+
+    statusSink.success('started');
+    statusSink.success({'auto': two.id});
+    await pumpEventQueue();
+    expect(state.autoPick, same(two));
+
+    final renamed = Node(id: two.id, name: 'two-v2', outbound: two.outbound);
+    await state.saveNode(renamed);
+    expect(state.nodeById(two.id)?.name, 'two-v2');
+    expect(state.autoPick?.name, 'two-v2');
+
+    await state.removeNode(two.id);
+    expect(state.nodeById(two.id), isNull);
+    expect(state.autoPick, isNull);
+    expect(state.nodeById(one.id), same(one));
+  });
+
+  test('冷启动 AppState.load 并行派发开机同步、最近任务隐藏与更新状态恢复', () async {
+    SharedPreferences.setMockInitialValues({
+      'clash_secret': 'fixed-secret',
+      'connect_on_boot': true,
+      'hidden_from_recents': true,
+      'latest_release': jsonEncode({
+        'tag_name': 'v2.0.0',
+        'body': '- 新版公告',
+        'assets': [
+          {
+            'name': 'kite-v2.0.0.apk',
+            'size': 4,
+            'digest': 'sha256:c9795f637869f841b490cb3608a669ad05fe47369dc0f93209e83356cd65f835',
+          },
+        ],
+      }),
+    });
+
+    final bootGate = Completer<void>();
+    final recentsGate = Completer<void>();
+    final versionGate = Completer<void>();
+    final started = <String>[];
+
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/system'), (
+      call,
+    ) async {
+      started.add(call.method);
+      if (call.method == 'setConnectOnBoot') await bootGate.future;
+      if (call.method == 'setHiddenFromRecents') await recentsGate.future;
+      return null;
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'versions') {
+        started.add('versions');
+        await versionGate.future;
+        return {'app': '1.0.0', 'core': '1.14.12'};
+      }
+      return null;
+    });
+
+    final loading = AppState.load();
+    await pumpEventQueue();
+    // 三项跨通道初始化必须同时在途，不能串行互等。
+    expect(
+      started,
+      containsAll(['setConnectOnBoot', 'setHiddenFromRecents', 'versions']),
+    );
+
+    bootGate.complete();
+    recentsGate.complete();
+    versionGate.complete();
+    final state = await loading;
+    addTearDown(state.dispose);
+    expect(state.availableUpdate?.version, '2.0.0');
+  });
+
+  test('InstalledApps 会话内缓存应用列表与图标，失败时清除缓存支持重试', () async {
+    var listCalls = 0;
+    final iconCalls = <String, int>{};
+    var failList = true;
+    var failIcon = true;
+
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/apps'), (
+      call,
+    ) async {
+      if (call.method == 'list') {
+        listCalls++;
+        if (failList) {
+          throw PlatformException(code: 'ERR', message: 'busy');
+        }
+        return [
+          {'package': 'com.tencent.mm', 'label': '微信', 'system': false},
+          {'package': 'org.chat', 'label': 'Chat', 'system': false},
+        ];
+      }
+      if (call.method == 'icon') {
+        final pkg = call.arguments as String;
+        iconCalls[pkg] = (iconCalls[pkg] ?? 0) + 1;
+        if (failIcon && pkg == 'org.chat') {
+          throw PlatformException(code: 'ERR', message: 'decode failed');
+        }
+        return Uint8List.fromList([pkg.length]);
+      }
+      return null;
+    });
+
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+
+    // 首次获取失败后不缓存错误，恢复后重试成功并命中会话缓存。
+    await expectLater(state.installedApps(), throwsA(isA<PlatformException>()));
+    expect(listCalls, 1);
+
+    failList = false;
+    await state.launched(); // 内部 _excludeDomesticApps 会调用 installedApps()
+    final first = await state.installedApps();
+    final second = await state.installedApps();
+    expect(listCalls, 2);
+    expect(identical(first, second), isTrue);
+    expect(state.scopedApps, contains('com.tencent.mm'));
+
+    // 图标按包名缓存；失败的包名可重试，成功后并发与重复访问均零平台调用。
+    await expectLater(
+      state.appIcon('org.chat'),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(iconCalls['org.chat'], 1);
+
+    failIcon = false;
+    final icons = await Future.wait([
+      state.appIcon('org.chat'),
+      state.appIcon('org.chat'),
+      state.appIcon('com.tencent.mm'),
+    ]);
+    final cachedChatIcon = await state.appIcon('org.chat');
+    expect(iconCalls['org.chat'], 2);
+    expect(iconCalls['com.tencent.mm'], 1);
+    expect(identical(icons[0], cachedChatIcon), isTrue);
+    expect(icons[2], Uint8List.fromList(['com.tencent.mm'.length]));
+  });
 }

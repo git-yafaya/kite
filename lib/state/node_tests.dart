@@ -20,16 +20,21 @@ class NodeTests {
     this._changed,
     this._prepare, {
     this.maxConcurrency = defaultMaxConcurrency,
+    this.notifyInterval = defaultNotifyInterval,
   }) : assert(maxConcurrency > 0);
 
   /// 限制同时握手与探测的节点数，避免几十个节点瞬时并发导致蜂窝信道拥塞和延迟虚高。
   static const defaultMaxConcurrency = 10;
+
+  /// 按 60Hz 单帧窗口合并单节点探测完成通知，抑制批量测速时的界面全量重建风暴。
+  static const defaultNotifyInterval = Duration(milliseconds: 16);
 
   final ClashApi _api;
   final VpnChannel _vpn;
   final void Function() _changed;
   final Future<TestConfig> Function() _prepare;
   final int maxConcurrency;
+  final Duration notifyInterval;
 
   final delays = <String, int?>{};
   final exits = <String, ExitIp?>{};
@@ -37,13 +42,54 @@ class NodeTests {
   bool testingExits = false;
   int _revision = 0;
   _Session? _session;
+  Timer? _notifyTimer;
+  bool _notifyPending = false;
+  bool _disposed = false;
 
   void invalidate({bool nodesChanged = false}) {
     _revision++;
+    _cancelNotify();
     if (nodesChanged) {
       delays.clear();
       exits.clear();
     }
+  }
+
+  void dispose() {
+    _disposed = true;
+    _revision++;
+    _cancelNotify();
+  }
+
+  void _notifyNow() {
+    _cancelNotify();
+    if (!_disposed) _changed();
+  }
+
+  void _scheduleNotify() {
+    if (_disposed) return;
+    if (notifyInterval <= Duration.zero) {
+      _notifyNow();
+      return;
+    }
+    _notifyPending = true;
+    _notifyTimer ??= Timer(notifyInterval, _flushNotify);
+  }
+
+  void _flushNotify() {
+    _notifyTimer = null;
+    if (!_notifyPending || _disposed) {
+      _notifyPending = false;
+      return;
+    }
+    _notifyPending = false;
+    _changed();
+  }
+
+  void _cancelNotify() {
+    _notifyTimer?.cancel();
+    _notifyTimer = null;
+    _notifyPending = false;
   }
 
   Future<void> testDelays() async {
@@ -71,7 +117,7 @@ class NodeTests {
   ) async {
     final revision = _revision;
     setRunning(true);
-    _changed();
+    _notifyNow();
     _Session? session;
     try {
       // 等待时若已换节点或启停 VPN，就不再开临时内核。
@@ -79,7 +125,7 @@ class NodeTests {
       if (revision != _revision || nodes.isEmpty) return;
       if (results.isNotEmpty) {
         results.clear();
-        _changed();
+        _notifyNow();
       }
       if (!connected) {
         final active = _session;
@@ -112,7 +158,7 @@ class NodeTests {
             final value = await probe(node.id);
             if (revision != _revision) return;
             results[node.id] = value;
-            _changed();
+            _scheduleNotify();
           } catch (_) {
             aborted = true;
             rethrow;
@@ -140,7 +186,7 @@ class NodeTests {
         }
       } finally {
         setRunning(false);
-        _changed();
+        _notifyNow();
       }
     }
   }
