@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:kite/ui/home_page.dart';
 import 'package:kite/ui/labels.dart';
+import 'package:kite/ui/page_header.dart';
 import 'package:kite/ui/row_card.dart';
 import 'package:kite/ui/speed_card.dart';
 import 'package:kite/ui/theme.dart';
@@ -321,14 +323,280 @@ void main() {
     await settleIo();
 
     expect(startedTest, 1);
-    expect(find.text('自动 · 东京极速'), findsOneWidget);
-    expect(find.text('自动择优 · Hysteria2'), findsOneWidget);
+    // 未连接时主标题保持真实 "自动" 不冒充已连接节点, 副标题提示候选节点.
+    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('自动 · 东京极速'), findsNothing);
+    expect(find.text('自动择优 · 候选 东京极速'), findsOneWidget);
     expect(find.text('42 ms'), findsOneWidget);
     final delayButton = tester.widget<TextButton>(
       find.widgetWithText(TextButton, '42 ms'),
     );
     final fg = delayButton.style?.foregroundColor?.resolve({});
     expect(fg, lightTheme.extension<KiteColors>()!.delayFast);
+  });
+
+  testWidgets('自动模式已连接但无 autoPick 时不冒充旧候选, 收到 autoPick 才显示实际节点', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    late MockStreamHandlerEventSink sink;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (call) async =>
+          call.method == 'versions' ? {'app': '1', 'core': '2'} : null,
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => const <Object>[],
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          sink = events;
+          sink.success('stopped');
+        },
+      ),
+    );
+    SharedPreferences.setMockInitialValues({
+      'domestic_apps_excluded': true,
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+      'selected': 'stale-nonexistent-id',
+      'nodes': jsonEncode([
+        {
+          'id': 'hk',
+          'name': '香港专线',
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'hk.example',
+            'server_port': 443,
+            'password': 'p',
+            'tls': {'enabled': true},
+          },
+        },
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+
+    // 悬空 selected ID 不抛 StateError, 安全回退显示.
+    expect(activeNode(state), isNull);
+    expect(selectedName(state), '自动');
+    expect(selectedProtocolLabel(state), '自动择优');
+
+    await state.select('auto');
+    sink.success('started');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: HomePage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+    state.delays['hk'] = 36;
+    await tester.pump();
+
+    // 已连接但内核尚未回报 autoPick (或全组断流 autoPick == null) 时:
+    // 主标题保持 "自动", 副标题保持 "自动择优", effectiveDelayNodeId 为 null, 不冒充 36 ms!
+    expect(state.autoPick, isNull);
+    expect(effectiveDelayNodeId(state), isNull);
+    expect(find.text('自动'), findsOneWidget);
+    expect(find.text('自动 · 香港专线'), findsNothing);
+    expect(find.text('自动择优'), findsOneWidget);
+    expect(find.text('36 ms'), findsNothing);
+    expect(find.text('测延迟'), findsOneWidget);
+
+    // 内核汇报真实 autoPick 后才展示实际节点与延迟.
+    sink.success({'auto': 'hk'});
+    await tester.pumpAndSettle();
+    expect(find.text('自动 · 香港专线'), findsOneWidget);
+    expect(find.text('自动择优 · Hysteria2'), findsOneWidget);
+    expect(find.text('36 ms'), findsOneWidget);
+  });
+
+  testWidgets('首页「测试中」胶囊点击不穿透跳去配置页, 点卡片其余区域正常跳转', (tester) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final hangTest = Completer<void>();
+    var startTestCount = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'startTest') {
+        startTestCount++;
+        await hangTest.future;
+      }
+      return call.method == 'versions' ? {'app': '1', 'core': '2'} : null;
+    });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => const <Object>[],
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    SharedPreferences.setMockInitialValues({
+      'domestic_apps_excluded': true,
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+      'nodes': jsonEncode([
+        {
+          'id': 'n1',
+          'name': '东京 01',
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'jp.example',
+            'server_port': 443,
+            'password': 'p',
+            'tls': {'enabled': true},
+          },
+        },
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(() {
+      if (!hangTest.isCompleted) {
+        hangTest.completeError(
+          PlatformException(code: 'CANCEL', message: 'cancelled'),
+        );
+      }
+      state.dispose();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: HomePage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 触发测延迟进入「测试中」状态.
+    await tester.tap(find.text('测延迟'));
+    await tester.pump();
+    expect(state.testing, isTrue);
+    expect(startTestCount, 1);
+    expect(find.text('测试中'), findsOneWidget);
+
+    // 连续点击「测试中」胶囊: 既不重复发测速, 也不穿透节点卡跳去配置页!
+    await tester.tap(find.text('测试中'));
+    await tester.pumpAndSettle();
+    expect(startTestCount, 1);
+    expect(find.widgetWithText(PageHeader, 'Kite'), findsOneWidget);
+    expect(find.widgetWithText(PageHeader, '配置'), findsNothing);
+
+    // 点击节点卡其余空白/标题区域仍能正常跳去配置页 (配置页测速 Spinner 转动中用定时 pump).
+    await tester.tap(find.text('自动'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.widgetWithText(PageHeader, '配置'), findsOneWidget);
+  });
+
+  testWidgets('左右滑动或切换标签页后, 配置页保留延迟排序、搜索词与滚动位置', (tester) async {
+    tester.view.physicalSize = const Size(390, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (call) async =>
+          call.method == 'versions' ? {'app': '1', 'core': '2'} : null,
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => const <Object>[],
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    SharedPreferences.setMockInitialValues({
+      'domestic_apps_excluded': true,
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+      'nodes': jsonEncode([
+        for (var i = 0; i < 14; i++)
+          {
+            'id': 'n$i',
+            'name': i == 13 ? '东京极速 13' : '普通节点 $i',
+            'outbound': {
+              'type': 'hysteria2',
+              'server': 'n$i.example',
+              'server_port': 443,
+              'password': 'p',
+              'tls': {'enabled': true},
+            },
+          },
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    state.delays['n13'] = 28;
+    state.delays['n0'] = 320;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: HomePage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 切到配置页, 开启「按延迟排序」并向下滚动列表.
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按延迟排序'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('东京极速 13')).dy,
+      lessThan(tester.getTopLeft(find.text('普通节点 0')).dy),
+    );
+
+    final scrollFinder = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -240));
+    await tester.pumpAndSettle();
+    final savedOffset = tester.state<ScrollableState>(scrollFinder).position.pixels;
+    expect(savedOffset, greaterThan(100));
+
+    // 滑回首页再切去设置页, 最后回到配置页: 滚动条位置和排序状态完整保留!
+    await tester.fling(find.byType(PageView), const Offset(400, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PageHeader, 'Kite'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.settings_rounded));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(PageHeader, '设置'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(scrollFinder).position.pixels,
+      closeTo(savedOffset, 0.5),
+    );
+
+    // 输入搜索词后再滑去首页并滑回来: 搜索词与过滤结果依然保留!
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '东京极速');
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 / 14 个节点'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.dns_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('找到 1 / 14 个节点'), findsOneWidget);
+    expect(find.text('东京极速 13'), findsOneWidget);
   });
 
   test('网速单位换算', () {

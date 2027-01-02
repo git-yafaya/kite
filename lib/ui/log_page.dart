@@ -60,6 +60,9 @@ class _LogPageState extends State<LogPage>
   }
 
   @override
+  void onDisconnected() => _held = null;
+
+  @override
   void initState() {
     super.initState();
     _scroll.addListener(_holdWhileScrolled);
@@ -80,6 +83,14 @@ class _LogPageState extends State<LogPage>
   void _setMinLevel(LogLevel level) {
     setState(() {
       _minLevel = level;
+      _held = null;
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+  }
+
+  void _setQuery(String value) {
+    setState(() {
+      _query = value;
       _held = null;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -154,38 +165,63 @@ class _LogPageState extends State<LogPage>
                 const SizedBox(height: 12),
                 SearchField(
                   hint: '搜索日志关键词',
-                  onChanged: (value) => setState(() => _query = value),
+                  onChanged: _setQuery,
                 ),
               ],
             ),
           ),
           Expanded(
-            child: Stack(
-              children: [
-                visible.isEmpty
-                    ? EmptyText(
-                        !connected && _entries.isEmpty
-                            ? '连接后可查看日志'
-                            : query.isNotEmpty && levelMatched.isNotEmpty
-                            ? '没有符合的日志'
-                            : '暂无日志',
-                      )
-                    : _list(visible),
-                Align(
-                  alignment: Alignment.topCenter,
-                  child: AnimatedSwitcher(
-                    duration: motionDuration(context),
-                    switchInCurve: motionCurve,
-                    child: _held != null
-                        ? Padding(
-                            key: const ValueKey('held-banner'),
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                            child: _PausedScrollBanner(onTap: _resumeLatest),
-                          )
-                        : const SizedBox.shrink(key: ValueKey('live-banner')),
+            child: ScrollCardViewport(
+              child: Stack(
+                children: [
+                  visible.isEmpty
+                      ? EmptyText(
+                          !connected && _entries.isEmpty
+                              ? '连接后可查看日志'
+                              : query.isNotEmpty && levelMatched.isNotEmpty
+                              ? '没有符合的日志'
+                              : '暂无日志',
+                        )
+                      : _list(visible),
+                  if (_held != null && visible.isNotEmpty)
+                    Positioned(
+                      top: 0,
+                      left: 16,
+                      right: 16,
+                      height: 44,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                colors.surfaceContainer,
+                                colors.surfaceContainer.withValues(alpha: 0.86),
+                                colors.surfaceContainer.withValues(alpha: 0),
+                              ],
+                              stops: const [0, 0.55, 1],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: AnimatedSwitcher(
+                      duration: motionDuration(context),
+                      switchInCurve: motionCurve,
+                      child: _held != null
+                          ? Padding(
+                              key: const ValueKey('held-banner'),
+                              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                              child: _PausedScrollBanner(onTap: _resumeLatest),
+                            )
+                          : const SizedBox.shrink(key: ValueKey('live-banner')),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

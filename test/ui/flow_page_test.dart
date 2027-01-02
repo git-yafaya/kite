@@ -32,7 +32,10 @@ void main() {
         ]),
       ),
     );
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({
+      'nodes':
+          '[{"id":"n1","name":"东京 01","outbound":{"type":"hysteria2","server":"jp.example","server_port":443,"tls":{"enabled":true}}}]',
+    });
     final state = await AppState.load();
     addTearDown(state.dispose);
     await tester.pumpWidget(
@@ -42,6 +45,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('东京 01 · 10 B'), findsOneWidget);
 
     Future<void> tap(Finder finder) async {
       await tester.tap(finder);

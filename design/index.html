@@ -342,12 +342,12 @@ button.card .card-head { height: 21px; }
             <div class="values"><span id="down"></span><span id="up"></span></div>
             <div class="totals"><span id="downTotal"></span><span id="upTotal"></span></div>
           </div>
-          <svg viewBox="0 0 379 118" preserveAspectRatio="none" aria-hidden="true">
+          <svg viewBox="0 0 379 124" preserveAspectRatio="none" aria-hidden="true">
             <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>
-            <line x1="16" y1="20" x2="363" y2="20" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
-            <line x1="16" y1="62" x2="363" y2="62" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
-            <line x1="0" y1="104" x2="379" y2="104" stroke="var(--border)" stroke-opacity=".55"/>
-            <text id="peakLabel" x="363" y="14" text-anchor="end" font-size="11" fill="var(--muted)" font-weight="500"></text>
+            <line x1="16" y1="26" x2="363" y2="26" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
+            <line x1="16" y1="68" x2="363" y2="68" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
+            <line x1="0" y1="110" x2="379" y2="110" stroke="var(--border)" stroke-opacity=".55"/>
+            <text id="peakLabel" x="363" y="15" text-anchor="end" font-size="11" fill="var(--muted)" font-weight="500"></text>
             <path id="area" fill="url(#fade)"/>
             <path id="upLine" fill="none" stroke="color-mix(in oklab, var(--card), var(--muted) 62%)" stroke-width="1.5" stroke-linecap="round"/>
             <path id="downLine" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>
@@ -644,11 +644,12 @@ function render() {
   }[seg.mode];
   $('vpnText').textContent = { off: '未连接', starting: '正在连接', on: '已连接', stopping: '正在断开' }[vpn];
   $('vpnSub').textContent = vpn === 'starting' ? '正在建立安全隧道…' : vpn === 'stopping' ? '正在释放隧道连接…' : modeSub;
-  const fastest = state.nodes.filter(n => typeof delays[n.id] === 'number').sort((x, y) => delays[x.id] - delays[y.id])[0];
-  const best = bestNode() ?? fastest, active = selected === 'auto' ? best : activeNode();
-  $('currentName').textContent = selected === 'auto' ? (active ? `自动 · ${active.name}` : '自动') : active?.name ?? '';
-  $('currentProto').textContent = selected === 'auto' ? (active ? `自动择优 · ${active.type}` : '自动择优') : active?.type ?? '';
-  const delay = active && active.id in delays ? delays[active.id] : undefined;
+  const fastest = on ? null : state.nodes.filter(n => typeof delays[n.id] === 'number').sort((x, y) => delays[x.id] - delays[y.id])[0];
+  const pick = bestNode(), active = selected === 'auto' ? pick : activeNode();
+  $('currentName').textContent = selected === 'auto' ? (pick ? `自动 · ${pick.name}` : '自动') : active?.name ?? '自动';
+  $('currentProto').textContent = selected === 'auto' ? (pick ? `自动择优 · ${pick.type}` : fastest ? `自动择优 · 候选 ${fastest.name}` : '自动择优') : active?.type ?? '自动择优';
+  const delayTarget = selected === 'auto' ? (pick ?? fastest) : active;
+  const delay = delayTarget && delayTarget.id in delays ? delays[delayTarget.id] : undefined;
   const busy = vpn === 'starting' || vpn === 'stopping';
   $('currentDelay').hidden = busy;
   $('currentDelay').textContent = state.testing ? '测试中' : delay === undefined ? '测延迟' : delay === null ? '超时' : `${delay} ms`;
@@ -667,8 +668,8 @@ function render() {
     ${edit ? `<button class="icon-btn edit" data-act="edit" data-id="${id}" aria-label="编辑 ${esc(name)}">${icon('edit-outlined')}</button>` : ''}</div>`;
   const exit = n => n.id in exits ? ` · ${exits[n.id] ?? '<span class="bad">出口测试失败</span>'}` : '';
   const card = n => row(n.id, n.name, n.type + exit(n), n.id, !n.sub);
-  const autoDetail = bestNode() ? esc(bestNode().name) : fastest ? `最快候选 · ${esc(fastest.name)}` : '按延迟自动选择';
-  $('autoNode').innerHTML = row('auto', '自动', autoDetail, best?.id, false);
+  const autoDetail = pick ? esc(pick.name) : fastest ? `最快候选 · ${esc(fastest.name)}` : '按延迟自动选择';
+  $('autoNode').innerHTML = row('auto', '自动', autoDetail, (pick ?? fastest)?.id, false);
   $('ownNodes').hidden = nodes.every(n => n.sub);
   $('ownNodes').innerHTML = nodes.filter(n => !n.sub).map(card).join('');
   $('subNodes').innerHTML = nodes.filter(n => n.sub).map(card).join('');
@@ -726,7 +727,7 @@ const size = bytes => { const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (byt
 
 /* 曲线算法与 speed_card.dart 相同: 60 个点, 纵轴至少 32 KB/s, 含峰值提示与最新采样指示点 */
 function renderSpeed() {
-  const W = 367, H = 118, top = 20, N = 60, base = H - 14, data = state.traffic, start = N - data.length, step = W / (N - 1);
+  const W = 363, H = 124, top = 26, N = 60, base = H - 14, data = state.traffic, start = N - data.length, step = W / (N - 1);
   const peak = Math.max(32 * 1024, ...data.flatMap(d => [d.up, d.down]));
   const yOf = (key, i) => i < start ? base : base - (base - top) * data[i - start][key] / peak;
   const curve = key => {

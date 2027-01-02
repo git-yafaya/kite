@@ -3,10 +3,10 @@ import '../config/node.dart';
 import '../config/singbox_config.dart';
 import '../state/app_state.dart';
 
-/// 流量实际经过的节点, 选 "自动" 且内核还没给出结果时为 null.
+/// 流量实际经过的节点, 选 "自动" 且内核还没给出结果 (或选中节点已不存在) 时为 null.
 Node? activeNode(AppState state) => state.selected == autoTag
     ? state.autoPick
-    : state.nodes.firstWhere((node) => node.id == state.selected);
+    : state.nodeById(state.selected);
 
 /// 已测延迟中耗时最低的可用节点; 尚未测过或全部超时时为 null.
 Node? fastestTestedNode(AppState state) {
@@ -23,10 +23,11 @@ Node? fastestTestedNode(AppState state) {
 }
 
 /// 当前用于展示延迟的节点 ID:
-/// 手选时取该节点; 自动模式优先取内核 autoPick, 未连接时取最快实测节点 (若全部超时则取首节点以显示超时).
+/// 手选时取该节点; 自动模式已连接时只取内核 autoPick, 未连接时取最快实测节点 (若全部超时则取首节点以显示超时).
 String? effectiveDelayNodeId(AppState state) {
   if (state.selected != autoTag) return activeNode(state)?.id;
   if (state.autoPick case final pick?) return pick.id;
+  if (state.status == VpnStatus.started) return null;
   if (fastestTestedNode(state) case final fastest?) return fastest.id;
   if (state.nodes.isNotEmpty &&
       state.nodes.every((node) => delayTimedOut(state, node.id))) {
@@ -36,17 +37,25 @@ String? effectiveDelayNodeId(AppState state) {
 }
 
 String selectedName(AppState state) {
-  final node = activeNode(state) ?? fastestTestedNode(state);
-  if (state.selected != autoTag) return activeNode(state)!.name;
-  return node == null ? '自动' : '自动 · ${node.name}';
+  if (state.selected != autoTag) return activeNode(state)?.name ?? '自动';
+  final pick = state.autoPick;
+  return pick == null ? '自动' : '自动 · ${pick.name}';
 }
 
 String selectedProtocolLabel(AppState state) {
   if (state.selected == autoTag) {
-    final pick = state.autoPick ?? fastestTestedNode(state);
-    return pick == null ? '自动择优' : '自动择优 · ${protocolName(pick)}';
+    if (state.autoPick case final pick?) {
+      return '自动择优 · ${protocolName(pick)}';
+    }
+    if (state.status != VpnStatus.started) {
+      if (fastestTestedNode(state) case final fastest?) {
+        return '自动择优 · 候选 ${fastest.name}';
+      }
+    }
+    return '自动择优';
   }
-  return protocolName(activeNode(state)!);
+  final node = activeNode(state);
+  return node == null ? '自动择优' : protocolName(node);
 }
 
 String routeModeSummary(RouteMode mode, {required bool connected}) =>

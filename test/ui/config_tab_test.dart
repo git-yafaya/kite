@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
 import 'package:kite/ui/config_tab.dart';
+import 'package:kite/ui/sliding_selector.dart';
+import 'package:kite/ui/sliding_thumb.dart';
 import 'package:kite/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,5 +195,98 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('共 5 个节点'), findsOneWidget);
     expect(find.text('法兰克福'), findsOneWidget);
+  });
+
+  testWidgets('8 节点自动展开搜索并输入关键词后删至 7 节点, 搜索框绝不隐藏困死过滤词', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (_) async => null,
+    );
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    SharedPreferences.setMockInitialValues({
+      'nodes': jsonEncode([
+        for (var i = 0; i < 8; i++)
+          {
+            'id': 'n$i',
+            'name': i < 2 ? 'HK-$i' : 'JP-$i',
+            'outbound': {
+              'type': 'hysteria2',
+              'server': 'n$i.example',
+              'server_port': 443,
+              'tls': {'enabled': true},
+            },
+          },
+      ]),
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: state,
+            builder: (_, _) =>
+                ConfigTab(state: state, onAdd: () {}, onEdit: (_) {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 8 个节点时搜索框默认展开.
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'hk');
+    await tester.pumpAndSettle();
+    expect(find.text('找到 2 / 8 个节点'), findsOneWidget);
+
+    // 删掉 1 个节点使总数从 8 降到 7 (< _autoExpandSearchThreshold): 搜索框必须保留可见!
+    await state.removeNode('n0');
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('找到 1 / 7 个节点'), findsOneWidget);
+    expect(find.text('HK-1'), findsOneWidget);
+
+    // 点清空按钮仍能正常恢复全部 7 个节点且搜索框不闪烁消失.
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('共 7 个节点'), findsOneWidget);
+    expect(find.text('JP-2'), findsOneWidget);
+  });
+
+  testWidgets('SlidingThumb 在单选项或空选项下不产生 NaN 崩溃', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: Scaffold(
+          body: Column(
+            children: [
+              SlidingSelector<int>(
+                options: const {0: '唯一选项'},
+                value: 0,
+                onChanged: (_) {},
+              ),
+              const SizedBox(
+                height: 40,
+                child: SlidingThumb(index: 0, count: 0),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('唯一选项'), findsOneWidget);
   });
 }

@@ -142,7 +142,19 @@ void main() {
     send('info', 'later');
     await settle();
     expect(tester.getTopLeft(reading), before);
-    // 点按提示条一键回到最新日志并收起提示条.
+    // 定格状态下输入搜索词会解除旧快照定格并回顶, 无匹配时不会残留「已暂停滚动」浮条.
+    await tester.enterText(find.byType(TextField), 'nonexistent-while-held');
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合的日志'), findsOneWidget);
+    expect(find.text('已暂停滚动 · 点此回到最新'), findsNothing);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('later'), findsOneWidget);
+
+    // 再次下翻触发暂停回顶浮条, 点按提示条一键回到最新日志并收起提示条.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停滚动 · 点此回到最新'), findsOneWidget);
     await tester.tap(find.text('已暂停滚动 · 点此回到最新'));
     await tester.pumpAndSettle();
     expect(find.text('已暂停滚动 · 点此回到最新'), findsNothing);

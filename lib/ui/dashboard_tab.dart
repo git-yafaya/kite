@@ -170,20 +170,21 @@ class _NodeCard extends StatelessWidget {
         ? colors.surfaceContainerHigh
         : tierColor.withValues(alpha: dark ? 0.16 : 0.10);
     return TextButton(
-      onPressed: state.testing
-          ? null
-          : () {
-              HapticFeedback.lightImpact();
-              showTestError(context, state.testDelays());
-            },
+      // 测试中保持手势响应并静默吞掉点击, 防止穿透触发外层节点卡跳转.
+      onPressed: () {
+        if (state.testing) return;
+        HapticFeedback.lightImpact();
+        showTestError(context, state.testDelays());
+      },
       style: TextButton.styleFrom(
         minimumSize: const Size(0, 36),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         backgroundColor: fill,
-        foregroundColor: tierColor,
-        disabledBackgroundColor: fill,
-        disabledForegroundColor: colors.onSurfaceVariant,
+        foregroundColor: state.testing ? colors.onSurfaceVariant : tierColor,
+        enabledMouseCursor: state.testing
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
         shape: StadiumBorder(
           side: BorderSide(
             color: state.testing
@@ -191,10 +192,10 @@ class _NodeCard extends StatelessWidget {
                 : tierColor.withValues(alpha: dark ? 0.28 : 0.20),
           ),
         ),
-        textStyle: const TextStyle(
+        textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
           fontSize: 14,
           fontWeight: FontWeight.w600,
-          fontFeatures: [FontFeature.tabularFigures()],
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
       child: Text(state.testing ? '测试中' : delayLabel(state, id) ?? '测延迟'),

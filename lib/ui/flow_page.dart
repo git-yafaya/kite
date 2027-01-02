@@ -107,13 +107,17 @@ class _FlowPageState extends State<FlowPage>
                         ? '暂无流量'
                         : '没有符合的网址',
                   )
-                : CustomScrollView(
-                    slivers: [
-                      SliverRowCard(
-                        rows: [for (final flow in visible) _row(flow, colors)],
-                      ),
-                      const SliverBottomGap(),
-                    ],
+                : ScrollCardViewport(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverRowCard(
+                          rows: [
+                            for (final flow in visible) _row(flow, colors),
+                          ],
+                        ),
+                        const SliverBottomGap(),
+                      ],
+                    ),
                   ),
           ),
         ],
@@ -127,7 +131,7 @@ class _FlowPageState extends State<FlowPage>
       title: flow.site,
       detail: TextSpan(
         text:
-            '${direct == null ? _nodeName(flow.nodeId!) : directReasonLabel(direct)}'
+            '${direct == null ? _nodeName(flow.nodeId) : directReasonLabel(direct)}'
             ' · ${formatBytes(flow.bytes)}',
       ),
       result: direct == null ? '代理' : '直连',
@@ -138,9 +142,8 @@ class _FlowPageState extends State<FlowPage>
   }
 
   /// 订阅刷新后, 旧节点可能已经不在了.
-  String _nodeName(String id) =>
-      widget.state.nodes.where((node) => node.id == id).firstOrNull?.name ??
-      '已删除的节点';
+  String _nodeName(String? id) =>
+      widget.state.nodeById(id)?.name ?? '已删除的节点';
 }
 
 /// 紧凑的「最新 / 流量」双态切换胶囊, 与搜索栏并排不占纵向空间.

@@ -15,14 +15,12 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('关于')),
     body: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      padding: tabPadding(context),
       children: [
         FutureBuilder(
           future: state.versions,
           builder: (_, snapshot) {
-            final versions = snapshot.connectionState == ConnectionState.done
-                ? snapshot.requireData
-                : null;
+            final versions = snapshot.data;
             return CardGroup(
               children: [
                 _InfoRow('Kite', versions?.app ?? ''),
@@ -36,14 +34,15 @@ class AboutPage extends StatelessWidget {
         const SizedBox(height: 12),
         FutureBuilder(
           future: state.notice,
-          builder: (_, snapshot) => snapshot.hasData
-              ? ListenableBuilder(
-                  listenable: state,
-                  builder: (_, _) => NoticeCard(
-                    _withRelease(snapshot.requireData, state.availableUpdate),
-                  ),
-                )
-              : const SizedBox.shrink(),
+          builder: (_, snapshot) => switch (snapshot.data) {
+            final markdown? => ListenableBuilder(
+              listenable: state,
+              builder: (_, _) => NoticeCard(
+                _withRelease(markdown, state.availableUpdate),
+              ),
+            ),
+            null => const SizedBox.shrink(),
+          },
         ),
       ],
     ),

@@ -34,7 +34,10 @@ mixin ConnectedStream<W extends StatefulWidget, T> on State<W> {
     if (started == connected) return;
     setState(() {
       if (started) {
-        _subscription = open().listen((data) => setState(() => onData(data)));
+        _subscription = open().listen(
+          (data) => setState(() => onData(data)),
+          onError: (_) {},
+        );
       } else {
         _subscription!.cancel();
         _subscription = null;

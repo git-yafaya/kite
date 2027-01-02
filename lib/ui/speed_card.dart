@@ -93,7 +93,7 @@ class SpeedCard extends StatelessWidget {
           ),
           RepaintBoundary(
             child: SizedBox(
-              height: 118,
+              height: 124,
               width: double.infinity,
               child: CustomPaint(
                 painter: _SpeedPainter(
@@ -109,6 +109,7 @@ class SpeedCard extends StatelessWidget {
                   ),
                   labelColor: colors.onSurfaceVariant,
                   cardColor: colors.surfaceContainer,
+                  fontFamily: DefaultTextStyle.of(context).style.fontFamily,
                 ),
               ),
             ),
@@ -127,13 +128,14 @@ class _SpeedPainter extends CustomPainter {
     required this.grid,
     required this.labelColor,
     required this.cardColor,
+    this.fontFamily,
   });
 
   /// 纵轴至少到 32 KB/s, 免得几十字节的心跳包画成满格.
   static const _minPeak = 32 * 1024;
-  static const _topPad = 20.0;
+  static const _topPad = 26.0;
   static const _baseline = 14.0;
-  static const _endInset = 12.0;
+  static const _endInset = 16.0;
 
   final List<Traffic> history;
   final Color down;
@@ -141,6 +143,7 @@ class _SpeedPainter extends CustomPainter {
   final Color grid;
   final Color labelColor;
   final Color cardColor;
+  final String? fontFamily;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -168,6 +171,7 @@ class _SpeedPainter extends CustomPainter {
       text: TextSpan(
         text: '峰值 ${formatSpeed(peak)}',
         style: TextStyle(
+          fontFamily: fontFamily,
           fontSize: 11,
           fontWeight: FontWeight.w500,
           color: labelColor,
@@ -176,7 +180,7 @@ class _SpeedPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: size.width - 32);
-    peakText.paint(canvas, Offset(size.width - 16 - peakText.width, 3));
+    peakText.paint(canvas, Offset(size.width - 16 - peakText.width, 4));
 
     final step = chartWidth / (trafficHistoryLength - 1);
     final start = trafficHistoryLength - history.length;
@@ -262,5 +266,6 @@ class _SpeedPainter extends CustomPainter {
       old.history != history ||
       old.down != down ||
       old.up != up ||
-      old.grid != grid;
+      old.grid != grid ||
+      old.fontFamily != fontFamily;
 }

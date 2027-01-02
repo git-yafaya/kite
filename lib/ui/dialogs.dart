@@ -167,6 +167,11 @@ class _ImportDialogState extends State<_ImportDialog> {
     String? error;
     try {
       await adding;
+    } on SubscriptionCancelled {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
+      return;
     } on SubscriptionException catch (e) {
       error = e.message;
     } on FormatException catch (e) {
@@ -212,7 +217,7 @@ class _ImportDialogState extends State<_ImportDialog> {
           : () => Navigator.pop(context, ImportResult.manual),
       style: TextButton.styleFrom(
         foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-        textStyle: _secondaryText,
+        textStyle: _secondaryText(context),
       ),
       child: const Text('手动填写'),
     ),
@@ -298,7 +303,7 @@ class _RuleDialogState extends State<_RuleDialog> {
         onPressed: () => _close(widget.state.removeSiteRule(rule), '规则已删除'),
         style: TextButton.styleFrom(
           foregroundColor: Theme.of(context).colorScheme.error,
-          textStyle: _secondaryText,
+          textStyle: _secondaryText(context),
         ),
         child: const Text('删除'),
       ),
@@ -306,7 +311,9 @@ class _RuleDialogState extends State<_RuleDialog> {
   );
 }
 
-const _secondaryText = TextStyle(fontSize: 15, fontWeight: FontWeight.w500);
+TextStyle? _secondaryText(BuildContext context) => Theme.of(
+  context,
+).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w500);
 
 /// 平时没有边框, 聚焦时加一圈细的, 填错时变红.
 InputDecoration _inputDecoration(

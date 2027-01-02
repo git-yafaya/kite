@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import 'card_group.dart';
 import 'dialogs.dart';
 import 'messages.dart';
+import 'page_parts.dart';
 
 class GeneralPage extends StatelessWidget {
   const GeneralPage({super.key, required this.state});
@@ -17,7 +18,7 @@ class GeneralPage extends StatelessWidget {
     body: ListenableBuilder(
       listenable: state,
       builder: (context, _) => ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: tabPadding(context),
         children: [
           CardGroup(
             children: [

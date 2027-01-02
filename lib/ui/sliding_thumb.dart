@@ -19,11 +19,15 @@ class SlidingThumb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (count <= 0 || index < 0 || index >= count) {
+      return const SizedBox.shrink();
+    }
     final colors = Theme.of(context).colorScheme;
+    final alignX = count == 1 ? 0.0 : index * 2 / (count - 1) - 1;
     return AnimatedAlign(
       duration: motionDuration(context),
       curve: motionCurve,
-      alignment: Alignment(index * 2 / (count - 1) - 1, 0),
+      alignment: Alignment(alignX, 0),
       child: FractionallySizedBox(
         widthFactor: 1 / count,
         heightFactor: 1,

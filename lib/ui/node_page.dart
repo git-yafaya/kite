@@ -112,7 +112,9 @@ class _NodePageState extends State<NodePage> {
         _error = error.message;
       });
       if (_isHysteria2) {
-        messenger.showSnackBar(SnackBar(content: Text(error.message)));
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(SnackBar(content: Text(error.message)));
       }
     }
   }

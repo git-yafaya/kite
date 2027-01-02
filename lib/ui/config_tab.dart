@@ -31,7 +31,8 @@ class ConfigTab extends StatefulWidget {
   State<ConfigTab> createState() => _ConfigTabState();
 }
 
-class _ConfigTabState extends State<ConfigTab> {
+class _ConfigTabState extends State<ConfigTab>
+    with AutomaticKeepAliveClientMixin {
   static const _autoExpandSearchThreshold = 8;
 
   bool _sortByDelay = false;
@@ -40,8 +41,12 @@ class _ConfigTabState extends State<ConfigTab> {
 
   AppState get state => widget.state;
 
+  @override
+  bool get wantKeepAlive => true;
+
   bool get _showSearch =>
-      _searchOpen ?? (state.nodes.length >= _autoExpandSearchThreshold);
+      _query.isNotEmpty ||
+      (_searchOpen ?? (state.nodes.length >= _autoExpandSearchThreshold));
 
   void _toggleSearch() {
     HapticFeedback.selectionClick();
@@ -97,6 +102,7 @@ class _ConfigTabState extends State<ConfigTab> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final colors = Theme.of(context).colorScheme;
     final query = _query.trim().toLowerCase();
     List<RowItem> rowsOf(String? subscriptionId) => [
@@ -199,8 +205,10 @@ class _ConfigTabState extends State<ConfigTab> {
                           padding: const EdgeInsets.only(top: 10),
                           child: SearchField(
                             hint: '搜索节点名称、协议或地区',
-                            onChanged: (value) =>
-                                setState(() => _query = value),
+                            onChanged: (value) => setState(() {
+                              _query = value;
+                              if (value.isNotEmpty) _searchOpen = true;
+                            }),
                           ),
                         )
                       : const SizedBox.shrink(),
@@ -240,8 +248,8 @@ class _ConfigTabState extends State<ConfigTab> {
 
   RowItem _autoRow(BuildContext context) {
     final pick = state.autoPick;
-    final fastest = fastestTestedNode(state);
-    final candidate = pick ?? fastest;
+    final started = state.status == VpnStatus.started;
+    final fastest = started ? null : fastestTestedNode(state);
     final detailText = pick != null
         ? pick.name
         : (state.selected == autoTag && fastest != null)
@@ -253,9 +261,9 @@ class _ConfigTabState extends State<ConfigTab> {
     return RowItem(
       title: '自动',
       detail: TextSpan(text: detailText),
-      result: showDelay ? delayLabel(state, candidate?.id ?? delayId) : null,
+      result: showDelay ? delayLabel(state, pick?.id ?? delayId) : null,
       resultColor: showDelay
-          ? _delayColor(context, candidate?.id ?? delayId)
+          ? _delayColor(context, pick?.id ?? delayId)
           : null,
       selected: state.selected == autoTag,
       onTap: () {

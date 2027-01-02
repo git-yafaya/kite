@@ -6,6 +6,44 @@ import 'theme.dart';
 
 const _rowRadius = 18.0;
 
+/// 保护独立滚动列表卡片在向下滚动时的顶部大圆角轮廓, 不裁切两侧与底部阴影.
+class ScrollCardViewport extends StatelessWidget {
+  const ScrollCardViewport({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      ClipPath(clipper: const _TopCardClipper(), child: child);
+}
+
+class _TopCardClipper extends CustomClipper<Path> {
+  const _TopCardClipper();
+
+  @override
+  Path getClip(Size size) {
+    if (size.width <= 32 || size.height <= 0) {
+      return Path()..addRect(Offset.zero & size);
+    }
+    const shape = RoundedSuperellipseBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(cardRadius)),
+    );
+    final topCap = shape.getOuterPath(
+      Rect.fromLTWH(16, 0, size.width - 32, cardRadius * 2),
+    );
+    // 顶部 cardRadius 高度内裁出与卡片一致的超椭圆上圆角, 下方放通全宽保留阴影.
+    if (size.height <= cardRadius) return topCap;
+    return Path.combine(
+      PathOperation.union,
+      topCap,
+      Path()..addRect(Rect.fromLTRB(0, cardRadius, size.width, size.height)),
+    );
+  }
+
+  @override
+  bool shouldReclip(_TopCardClipper oldClipper) => false;
+}
+
 /// 底色随内容一起滚动的卡片, 只构建看得见的行, 项目再多也不卡.
 class SliverCard extends StatelessWidget {
   const SliverCard({super.key, required this.padding, required this.sliver});
