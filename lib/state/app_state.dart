@@ -264,22 +264,23 @@ class AppState extends ChangeNotifier {
 
   Future<LaunchConfig?> _launchConfig() async {
     if (nodes.isEmpty) return null;
+    final hasSelected = _store.byId(selected) != null;
     return (
       json: jsonEncode(
         _config(
           nodes,
           selected,
           _settings,
-          hasSelected: _store.byId(selected) != null,
+          hasSelected: hasSelected,
         ),
       ),
       names: {for (final node in nodes) node.id: node.name},
       mode: mode,
-      selected: selected,
+      selected: hasSelected ? selected : autoTag,
     );
   }
 
-  Future<void> disconnect() => _vpn.stop();
+  Future<void> disconnect() => _controller.disconnect();
 
   Future<bool> exportBackup() => _backupFiles.save(
     jsonEncode(
@@ -439,6 +440,7 @@ class AppState extends ChangeNotifier {
         }
         notifyListeners();
       case AutoSelection(:final id):
+        if (status != VpnStatus.started || _autoPick == id) return;
         _autoPick = id;
         notifyListeners();
       case TrafficSample(:final speed, :final total):

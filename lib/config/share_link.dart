@@ -109,7 +109,10 @@ Map<String, dynamic> _hysteria2(_Link link) {
   return Hysteria2Fields(
     server: link.host,
     // mport 是端口跳跃范围. 内核有了 server_ports 就不再用单个端口.
-    ports: params['mport'] ?? link.ports,
+    ports: switch (params['mport']) {
+      null || '' => link.ports,
+      final mport => mport,
+    },
     password: link.user,
     sni: params['sni'] ?? '',
     insecure: insecure,

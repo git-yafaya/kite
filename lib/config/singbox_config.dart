@@ -218,48 +218,54 @@ List<Map<String, dynamic>> _directBeforeSniff(
   List<SiteRule> sites, {
   required bool blockAds,
 }) {
+  // 旧数据可能并存同一地址的两种写法，按排序后最先命中的那条决定嗅探前去向。
+  final effectiveSites = <SiteRule>[];
+  for (final rule in sites) {
+    if (!effectiveSites.any(rule.sameSite)) effectiveSites.add(rule);
+  }
   final directAddresses = [
-    for (final rule in sites)
+    for (final rule in effectiveSites)
       if (rule.direct && isIp(rule.site))
         '${rule.site}/${isIpv6(rule.site) ? 128 : 32}',
   ];
   final directDomains = [
-    for (final rule in sites)
+    for (final rule in effectiveSites)
       if (rule.direct && !isIp(rule.site)) rule.site,
   ];
   final proxiedAddresses = [
-    for (final rule in sites)
+    for (final rule in effectiveSites)
       if (!rule.direct && isIp(rule.site))
         '${rule.site}/${isIpv6(rule.site) ? 128 : 32}',
   ];
   final proxiedDomains = [
-    for (final rule in sites)
+    for (final rule in effectiveSites)
       if (!rule.direct && !isIp(rule.site)) rule.site,
   ];
-  // 更具体的代理子域名（或指定直连 IP 时的代理域名）不能在嗅探前被上层直连规则提前放行。
+  // 更具体的代理子域名不能在嗅探前被上层直连父域名提前放行。
   final overridingProxiedDomains = [
     for (final proxied in proxiedDomains)
-      if (directAddresses.isNotEmpty ||
-          directDomains.any((direct) => proxied.endsWith('.$direct')))
-        proxied,
+      if (directDomains.any((direct) => proxied.endsWith('.$direct'))) proxied,
+  ];
+  // 存在自定义代理域名时，自带 DNS 缓存的连接在嗅探前 Domain 为空，!domain_suffix 会判真；
+  // 自定义直连 IP 须留到 sniff 识别 SNI/Host 之后按 sites 优先级裁决，同时防止被局域网/国内规则抢放。
+  final deferDirectAddresses = proxiedDomains.isNotEmpty;
+  final excludedByDefaultDirect = [
+    ...proxiedAddresses,
+    if (deferDirectAddresses) ...directAddresses,
   ];
 
   return [
-    if (directAddresses.isNotEmpty || directDomains.isNotEmpty)
+    if (directAddresses.isNotEmpty && !deferDirectAddresses)
+      _directRule({'clash_mode': ruleMode, 'ip_cidr': directAddresses}),
+    if (directDomains.isNotEmpty)
       _directRule(
-        {
-          'clash_mode': ruleMode,
-          if (directAddresses.isNotEmpty) 'ip_cidr': directAddresses,
-          if (directDomains.isNotEmpty) 'domain_suffix': directDomains,
-        },
-        excludeAddresses: directDomains.isNotEmpty
-            ? proxiedAddresses
-            : const [],
+        {'clash_mode': ruleMode, 'domain_suffix': directDomains},
+        excludeAddresses: proxiedAddresses,
         excludeDomains: overridingProxiedDomains,
       ),
     _directRule(
       {'clash_mode': ruleMode, 'ip_is_private': true},
-      excludeAddresses: proxiedAddresses,
+      excludeAddresses: excludedByDefaultDirect,
       excludeDomains: proxiedDomains,
     ),
     _directRule(
@@ -268,7 +274,7 @@ List<Map<String, dynamic>> _directBeforeSniff(
         'rule_set': [_geositeCn, _geoipCn],
       },
       excludeAds: blockAds,
-      excludeAddresses: proxiedAddresses,
+      excludeAddresses: excludedByDefaultDirect,
       excludeDomains: proxiedDomains,
     ),
   ];

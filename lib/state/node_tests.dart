@@ -38,8 +38,10 @@ class NodeTests {
 
   final delays = <String, int?>{};
   final exits = <String, ExitIp?>{};
-  bool testing = false;
-  bool testingExits = false;
+  int? _delayRevision;
+  int? _exitRevision;
+  bool get testing => _delayRevision != null;
+  bool get testingExits => _exitRevision != null;
   int _revision = 0;
   _Session? _session;
   Timer? _notifyTimer;
@@ -93,15 +95,21 @@ class NodeTests {
   }
 
   Future<void> testDelays() async {
-    if (testing) return;
-    await _test(delays, (value) => testing = value, _api.delay);
+    if (_delayRevision == _revision) return;
+    await _test(
+      delays,
+      () => _delayRevision,
+      (value) => _delayRevision = value,
+      _api.delay,
+    );
   }
 
   Future<void> testExits() async {
-    if (testingExits) return;
+    if (_exitRevision == _revision) return;
     await _test(
       exits,
-      (value) => testingExits = value,
+      () => _exitRevision,
+      (value) => _exitRevision = value,
       (id) => fetchExitIp(
         proxyPort: exitProxyPort,
         user: id,
@@ -112,13 +120,15 @@ class NodeTests {
 
   Future<void> _test<T>(
     Map<String, T?> results,
-    void Function(bool) setRunning,
+    int? Function() getRunning,
+    void Function(int?) setRunning,
     Future<T?> Function(String) probe,
   ) async {
     final revision = _revision;
-    setRunning(true);
+    setRunning(revision);
     _notifyNow();
     _Session? session;
+    var primaryFailed = false;
     try {
       // 等待时若已换节点或启停 VPN，就不再开临时内核。
       final (:nodes, :connected) = await _prepare();
@@ -128,9 +138,11 @@ class NodeTests {
         _notifyNow();
       }
       if (!connected) {
-        final active = _session;
-        if (active != null && active.revision != revision) {
-          await active.closed.future;
+        while (_session != null &&
+            (_session!.closing ||
+                _session!.failed ||
+                _session!.revision != revision)) {
+          await _session!.closed.future;
           if (revision != _revision) return;
         }
         session = _session ??= _Session(
@@ -172,31 +184,70 @@ class NodeTests {
       await Future.wait([for (var i = 0; i < workers; i++) worker()]);
     } on IOException {
       // VPN 启停会打断进行中的本机请求。只忽略已被新配置取代的结果。
-      if (revision == _revision) rethrow;
+      if (revision == _revision) {
+        primaryFailed = true;
+        rethrow;
+      }
     } on ClashApiException {
-      if (revision == _revision) rethrow;
+      if (revision == _revision) {
+        primaryFailed = true;
+        rethrow;
+      }
     } on PlatformException {
-      if (revision == _revision) rethrow;
+      if (revision == _revision) {
+        primaryFailed = true;
+        rethrow;
+      }
+    } catch (_) {
+      primaryFailed = true;
+      rethrow;
     } finally {
+      Object? stopError;
+      StackTrace? stopStack;
       try {
         if (session != null && --session.users == 0) {
-          _session = null;
-          session.closed.complete(_vpn.stopTest());
-          await session.closed.future;
+          session.closing = true;
+          try {
+            if (session.started) await _vpn.stopTest();
+          } catch (error, stack) {
+            stopError = error;
+            stopStack = stack;
+          } finally {
+            if (identical(_session, session)) _session = null;
+            session.closed.complete();
+          }
         }
       } finally {
-        setRunning(false);
-        _notifyNow();
+        if (getRunning() == revision) {
+          setRunning(null);
+          _notifyNow();
+        }
+      }
+      if (!primaryFailed &&
+          stopError != null &&
+          (revision == _revision || stopError is! PlatformException)) {
+        Error.throwWithStackTrace(stopError, stopStack!);
       }
     }
   }
 }
 
 class _Session {
-  _Session(this.revision, this.ready);
+  _Session(this.revision, Future<void> start) {
+    ready = start.then(
+      (_) => started = true,
+      onError: (Object error, StackTrace stack) {
+        failed = true;
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
+  }
 
   final int revision;
-  final Future<void> ready;
+  late final Future<void> ready;
   final closed = Completer<void>();
   int users = 0;
+  bool started = false;
+  bool failed = false;
+  bool closing = false;
 }

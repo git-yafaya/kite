@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kite/config/config_error.dart';
 import 'package:kite/config/node_parser.dart';
 import 'package:kite/config/share_link.dart';
 
@@ -71,10 +72,12 @@ void main() {
       expect(node.outbound['tls'], {'enabled': true});
     });
 
-    test('mport 转成端口跳跃范围', () {
+    test('mport 转成端口跳跃范围，空 mport 回退基础端口', () {
       final node = parseShareLink('hy2://a@example.com:443?mport=20000-30000');
       expect(node.outbound['server_ports'], ['20000:30000']);
       expect(node.outbound.containsKey('server_port'), isFalse);
+      final emptyMport = parseShareLink('hy2://a@example.com:8443?mport=');
+      expect(emptyMport.outbound['server_port'], 8443);
     });
 
     test('IPv6 主机去掉方括号', () {
@@ -357,5 +360,17 @@ void main() {
         expect(() => parseNodes(input), throwsFormatException);
       });
     }
+
+    test('内核错误里的出站下标越界时不崩溃', () {
+      final nodes = parseNodes('hy2://a@x.com#HK\nhy2://b@y.com#JP');
+      final text = describeConfigError(
+        'initialize outbound[999]: TLS required',
+        nodes,
+        const [
+          {'tag': 'proxy'},
+        ],
+      );
+      expect(text, '请启用 TLS');
+    });
   });
 }

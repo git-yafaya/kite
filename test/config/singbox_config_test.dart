@@ -197,7 +197,7 @@ void main() {
       return rules.sublist(directModeIndex + 1, sniffIndex);
     }
 
-    // 无代理排除项与广告拦截时，三级快路径均为零逻辑嵌套的扁平 DefaultRule。
+    // 无代理排除项与广告拦截时，直连 IP 与直连域名拆为两条独立扁平 DefaultRule，避免单规则多字段耦合。
     final plain = config(const [
       SiteRule(site: 'a.com', direct: true),
       SiteRule(site: '8.8.4.4', direct: true),
@@ -206,6 +206,10 @@ void main() {
       {
         'clash_mode': 'Rule',
         'ip_cidr': ['8.8.4.4/32'],
+        'outbound': directTag,
+      },
+      {
+        'clash_mode': 'Rule',
         'domain_suffix': ['a.com'],
         'outbound': directTag,
       },
@@ -294,6 +298,85 @@ void main() {
       'domain_suffix': ['direct.example.com'],
       'outbound': directTag,
     });
+
+    // 混合规则（直连 IP + 直连域名 + 代理子域名 + 无关代理域名 + 代理 IP + 广告拦截）：
+    // 存在代理域名时，自定义直连 IP 延后至 sniff 之后，且局域网/国内快路径同步排除该直连 IP，
+    // 防止客户端自带 DNS 缓存直连（Domain 为空）时未经嗅探 SNI 就被提前直连放走。
+    final mixed = config(const [
+      SiteRule(site: '1.2.3.4', direct: true),
+      SiteRule(site: '192.168.1.50', direct: true),
+      SiteRule(site: 'example.com', direct: true),
+      SiteRule(site: 'secret.example.com', direct: false),
+      SiteRule(site: 'other.org', direct: false),
+      SiteRule(site: '9.9.9.9', direct: false),
+    ], blockAds: true);
+    expect(earlyRules(mixed), [
+      {
+        'type': 'logical',
+        'mode': 'and',
+        'rules': [
+          {
+            'clash_mode': 'Rule',
+            'domain_suffix': ['example.com'],
+          },
+          {
+            'ip_cidr': ['9.9.9.9/32'],
+            'invert': true,
+          },
+          {
+            'domain_suffix': ['secret.example.com'],
+            'invert': true,
+          },
+        ],
+        'outbound': directTag,
+      },
+      {
+        'type': 'logical',
+        'mode': 'and',
+        'rules': [
+          {'clash_mode': 'Rule', 'ip_is_private': true},
+          {
+            'ip_cidr': ['9.9.9.9/32', '192.168.1.50/32', '1.2.3.4/32'],
+            'invert': true,
+          },
+          {
+            'domain_suffix': ['secret.example.com', 'other.org'],
+            'invert': true,
+          },
+        ],
+        'outbound': directTag,
+      },
+      {
+        'type': 'logical',
+        'mode': 'and',
+        'rules': [
+          {
+            'clash_mode': 'Rule',
+            'rule_set': ['geosite-cn', 'geoip-cn'],
+          },
+          {'rule_set': 'geosite-category-ads-all', 'invert': true},
+          {
+            'ip_cidr': ['9.9.9.9/32', '192.168.1.50/32', '1.2.3.4/32'],
+            'invert': true,
+          },
+          {
+            'domain_suffix': ['secret.example.com', 'other.org'],
+            'invert': true,
+          },
+        ],
+        'outbound': directTag,
+      },
+    ]);
+
+    // 旧数据若并存同一地址的普通 IPv4 与映射写法且去向冲突，按排序后最先命中的规则决定嗅探前去向。
+    final legacyMapped = config(const [
+      SiteRule(site: '192.0.2.1', direct: false),
+      SiteRule(site: '::ffff:192.0.2.1', direct: true),
+    ]);
+    expect(
+      earlyRules(legacyMapped).any((r) => r['ip_cidr'] != null),
+      isFalse,
+    );
   });
 
   test('DNS 开启持久化缓存、乐观缓存与合理超时, 不使用 1.14 已废弃字段', () {

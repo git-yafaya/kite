@@ -227,4 +227,68 @@ void main() {
     );
     await closedOnServer.future.timeout(const Duration(seconds: 1));
   });
+
+  test('服务端已发 200 响应头但响应体挂死时，到期立即销毁连接并返回 null', () async {
+    final closedOnServer = Completer<void>();
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(listener.close);
+    listener.listen((socket) {
+      var replied = false;
+      socket.listen(
+        (_) {
+          if (!replied) {
+            replied = true;
+            socket.write(
+              'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n',
+            );
+          }
+        },
+        onDone: () {
+          if (!closedOnServer.isCompleted) closedOnServer.complete();
+        },
+      );
+    });
+    final client = ClashApi(
+      address: '127.0.0.1:${listener.port}',
+      secret: 's',
+      delayTimeout: const Duration(milliseconds: 40),
+      delayGrace: const Duration(milliseconds: 40),
+    );
+    addTearDown(client.close);
+
+    expect(
+      await client.delay('body-hung').timeout(const Duration(seconds: 1)),
+      isNull,
+    );
+    await closedOnServer.future.timeout(const Duration(seconds: 1));
+  });
+
+  test('日志流在建连完成前立刻取消不会泄漏悬挂请求，空行自动忽略', () async {
+    final accepted = Completer<Socket>();
+    final closed = Completer<void>();
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(listener.close);
+    listener.listen((socket) {
+      if (!accepted.isCompleted) accepted.complete(socket);
+      socket.listen(
+        (_) {},
+        onDone: () {
+          if (!closed.isCompleted) closed.complete();
+        },
+      );
+    });
+    final client = ClashApi(
+      address: '127.0.0.1:${listener.port}',
+      secret: 's',
+    );
+    addTearDown(client.close);
+
+    // 订阅后同一事件帧内立刻取消（此时 _open 尚未完成）。
+    final sub = client.logs().listen((_) {});
+    await sub.cancel();
+    await pumpEventQueue();
+    if (accepted.isCompleted) {
+      await closed.future.timeout(const Duration(seconds: 1));
+    }
+  });
 }

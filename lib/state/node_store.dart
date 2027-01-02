@@ -31,6 +31,9 @@ class NodeStore {
       for (final row in jsonDecode(_prefs.getString('nodes') ?? '[]') as List)
         Node.fromJson(row as Map<String, dynamic>),
     ]);
+    if (selected != autoTag && !_byId.containsKey(selected)) {
+      selected = autoTag;
+    }
   }
 
   final SharedPreferences _prefs;
@@ -60,9 +63,10 @@ class NodeStore {
   int _restoreRevision = 0;
 
   Future<void> select(String id) {
-    selected = id;
+    final next = id == autoTag || _byId.containsKey(id) ? id : autoTag;
+    selected = next;
     _changed();
-    return _prefs.setString('selected', id);
+    return _prefs.setString('selected', next);
   }
 
   Future<void> importText(String text) {
@@ -110,7 +114,9 @@ class NodeStore {
   // 关闭弹窗不会中断下载。再次导入同一个地址、或刷新同一张卡时共用结果。
   Future<int> _request(Uri url, Subscription? existing) {
     final key = (url: url, id: existing?.id);
-    final pending = _downloads[key];
+    final pending =
+        _downloads[key] ??
+        (existing != null ? _downloads[(url: url, id: null)] : null);
     if (pending != null) return pending;
     final revision = _restoreRevision;
     final task = _download(url, existing, revision).whenComplete(() {
@@ -137,18 +143,24 @@ class NodeStore {
         add: existing == null ? source : null,
       ),
     );
-    _refreshedAt[source.id] = DateTime.now().millisecondsSinceEpoch;
-    await _prefs.setString(
-      'refreshed_at',
-      jsonEncode({
-        for (final source in subscriptions) source.id: ?_refreshedAt[source.id],
-      }),
-    );
+    if (revision == _restoreRevision &&
+        subscriptions.any((item) => item.id == source.id)) {
+      _refreshedAt[source.id] = DateTime.now().millisecondsSinceEpoch;
+      await _persistRefreshedAt();
+    }
     return result.skipped;
   }
 
-  Future<void> removeSubscription(String id) => _edit(
-    () => _persist(
+  Future<void> _persistRefreshedAt() => _prefs.setString(
+    'refreshed_at',
+    jsonEncode({
+      for (final source in subscriptions) source.id: ?_refreshedAt[source.id],
+    }),
+  );
+
+  Future<void> removeSubscription(String id) => _edit(() async {
+    final removedTimestamp = _refreshedAt.remove(id) != null;
+    final changed = await _persist(
       [
         for (final node in nodes)
           if (node.subscriptionId != id) node,
@@ -157,8 +169,10 @@ class NodeStore {
         for (final source in subscriptions)
           if (source.id != id) source,
       ],
-    ),
-  );
+    );
+    if (removedTimestamp) await _persistRefreshedAt();
+    return changed;
+  });
 
   Future<bool> _replace(
     String id,
@@ -203,11 +217,15 @@ class NodeStore {
         await settings();
         _restoreRevision++;
         _downloads.clear();
-        return _persist(
+        final keptIds = {for (final s in backup.subscriptions) s.id};
+        _refreshedAt.removeWhere((id, _) => !keptIds.contains(id));
+        final changed = await _persist(
           backup.nodes,
           sources: backup.subscriptions,
           selection: backup.selected,
         );
+        if (_prefs.containsKey('refreshed_at')) await _persistRefreshedAt();
+        return changed;
       });
 
   Future<bool> _save(List<Node> next, {List<Subscription>? sources}) async {

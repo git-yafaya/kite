@@ -243,4 +243,118 @@ void main() {
     expect(notifications, afterFinish);
     expect(tests.delays, isEmpty);
   });
+
+  test('共用临时内核启动失败时不漏锁不死锁，双方正常复位且后续重试可恢复', () async {
+    final startGate = Completer<void>();
+    var failStart = true;
+    final vpnCalls = <String>[];
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      vpnCalls.add(call.method);
+      if (call.method == 'startTest') {
+        await startGate.future;
+        if (failStart) {
+          throw PlatformException(code: 'START_FAILED', message: 'bind error');
+        }
+      }
+      return null;
+    });
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response.write('{"delay":15}');
+      await request.response.close();
+    });
+
+    final api = ClashApi(address: '127.0.0.1:${server.port}', secret: 's');
+    addTearDown(api.close);
+    final tests = NodeTests(
+      api,
+      VpnChannel(),
+      () {},
+      () async => (nodes: [_node('n-0')], connected: false),
+    );
+    addTearDown(tests.dispose);
+
+    final d1 = expectLater(
+      tests.testDelays(),
+      throwsA(isA<PlatformException>()),
+    );
+    final e1 = expectLater(
+      tests.testExits(),
+      throwsA(isA<PlatformException>()),
+    );
+    await pumpEventQueue();
+    expect(tests.testing && tests.testingExits, isTrue);
+
+    startGate.complete();
+    await Future.wait([d1, e1]).timeout(const Duration(seconds: 2));
+    // 未启动成功的临时内核不调 stopTest，且双方状态完全复位。
+    expect(vpnCalls, ['startTest']);
+    expect(tests.testing || tests.testingExits, isFalse);
+
+    // 后续重试不应被失败的旧 _Session 卡住。
+    failStart = false;
+    await tests.testDelays().timeout(const Duration(seconds: 2));
+    expect(tests.delays, {'n-0': 15});
+    expect(vpnCalls, ['startTest', 'startTest', 'stopTest']);
+  });
+
+  test('stopTest 进行中同版本或新版本并发重入均严格等待旧内核关停且隔离关停异常', () async {
+    final stopGate = Completer<void>();
+    final stopEntered = Completer<void>();
+    var stopCount = 0;
+    var failFirstStop = false;
+    final vpnCalls = <String>[];
+
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      vpnCalls.add(call.method);
+      if (call.method == 'stopTest' && ++stopCount == 1) {
+        if (!stopEntered.isCompleted) stopEntered.complete();
+        await stopGate.future;
+        if (failFirstStop) {
+          throw PlatformException(code: 'STOP_ERR', message: 'stop failed');
+        }
+      }
+      return null;
+    });
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response.write('{"delay":21}');
+      await request.response.close();
+    });
+
+    final api = ClashApi(address: '127.0.0.1:${server.port}', secret: 's');
+    addTearDown(api.close);
+    final tests = NodeTests(
+      api,
+      VpnChannel(),
+      () {},
+      () async => (nodes: [_node('n-0')], connected: false),
+    );
+    addTearDown(tests.dispose);
+
+    // 第一次测延迟进入 stopTest 挂起期间，立即触发同 revision 的出口测试与新 revision 的重测。
+    failFirstStop = true;
+    final first = tests.testDelays();
+    await stopEntered.future.timeout(const Duration(seconds: 2));
+
+    tests.invalidate();
+    final nextRevision = tests.testDelays();
+    await pumpEventQueue();
+    // stopTest 完成前绝不能提前发出第二次 startTest。
+    expect(vpnCalls, ['startTest', 'stopTest']);
+
+    stopGate.complete();
+    await first; // 旧版本已被 invalidate，旧 stopTest 的 PlatformException 被安全消化。
+    await nextRevision.timeout(const Duration(seconds: 2));
+    expect(vpnCalls, ['startTest', 'stopTest', 'startTest', 'stopTest']);
+    expect(tests.delays, {'n-0': 21});
+  });
 }

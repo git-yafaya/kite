@@ -28,7 +28,8 @@ Object? _decode(String text) {
   try {
     return jsonDecode(text);
   } on FormatException catch (error) {
-    final line = '\n'.allMatches(text.substring(0, error.offset)).length + 1;
+    final end = error.offset?.clamp(0, text.length);
+    final line = '\n'.allMatches(text.substring(0, end)).length + 1;
     throw FormatException('JSON 格式有误，请检查第 $line 行');
   }
 }

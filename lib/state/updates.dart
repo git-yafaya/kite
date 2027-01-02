@@ -23,18 +23,25 @@ class Updates {
 
   /// 安装包的下载百分比, 没在更新时为 null.
   final progress = ValueNotifier<int?>(null);
+  bool _installing = false;
+  bool _disposed = false;
+  Completer<void>? _resumed;
 
   /// 一天内不重复检查，重开后沿用上次的结果。已经装上的不再提示。
   Future<void> restore() async {
     if (_prefs.getString(_releaseKey) case final body?) {
-      available = parseRelease(body, await _installed());
+      try {
+        available = parseRelease(body, await _installed());
+      } on FormatException {
+        await _prefs.remove(_releaseKey);
+      }
     }
   }
 
   Future<void> check() async {
     final (:body, :release) = await checkRelease(await _installed());
     available = release;
-    _changed();
+    if (!_disposed) _changed();
     await _prefs.setString(_releaseKey, body);
     await _prefs.setInt(_checkedKey, DateTime.now().millisecondsSinceEpoch);
   }
@@ -50,29 +57,49 @@ class Updates {
 
   /// 下载 [available], 再用 [open] 打开安装界面.
   Future<void> install(Future<void> Function(String apk) open) async {
+    final release = available;
+    if (release == null || _installing || _disposed) return;
+    _installing = true;
     progress.value = 0;
     try {
-      final apk = await downloadRelease(
-        available!,
-        (percent) => progress.value = percent,
-      );
+      final apk = await downloadRelease(release, (percent) {
+        if (!_disposed) progress.value = percent;
+      });
+      if (_disposed) return;
       await _foreground();
+      if (_disposed) return;
       await open(apk.path);
     } finally {
-      progress.value = null;
+      _installing = false;
+      if (!_disposed) progress.value = null;
     }
   }
 
   /// 系统不允许从后台打开安装界面, 等用户回到 Kite 再继续.
   Future<void> _foreground() async {
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == null || state == AppLifecycleState.resumed) {
       return;
     }
-    final resumed = Completer<void>();
-    final listener = AppLifecycleListener(onResume: resumed.complete);
-    await resumed.future;
-    listener.dispose();
+    final resumed = _resumed = Completer<void>();
+    final listener = AppLifecycleListener(
+      onResume: () {
+        if (!resumed.isCompleted) resumed.complete();
+      },
+    );
+    try {
+      await resumed.future;
+    } finally {
+      if (identical(_resumed, resumed)) _resumed = null;
+      listener.dispose();
+    }
   }
 
-  void dispose() => progress.dispose();
+  void dispose() {
+    _disposed = true;
+    if (_resumed case final resumed? when !resumed.isCompleted) {
+      resumed.complete();
+    }
+    progress.dispose();
+  }
 }

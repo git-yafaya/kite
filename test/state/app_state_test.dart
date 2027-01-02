@@ -1356,4 +1356,132 @@ void main() {
     expect(identical(icons[0], cachedChatIcon), isTrue);
     expect(icons[2], Uint8List.fromList(['com.tencent.mm'.length]));
   });
+
+  test('快速连续点击 连接 -> 断开 -> 连接 严格串行，断开会作废尚未发出的连接请求', () async {
+    final saveGate = Completer<void>();
+    final saveEntered = Completer<void>();
+    final stopGate = Completer<void>();
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'checkConfig') return null;
+      calls.add(call);
+      if (call.method == 'saveConfig' && !saveEntered.isCompleted) {
+        saveEntered.complete();
+        await saveGate.future;
+      }
+      if (call.method == 'stop' && !stopGate.isCompleted) {
+        await stopGate.future;
+      }
+      return null;
+    });
+
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    final importing = state.importText('hy2://a@x.com');
+    await saveEntered.future;
+
+    // saveConfig 占用队列期间用户连点「连接」又立即点「断开」，放行后不应启动 VPN。
+    final cancelledConnect = state.connect();
+    final firstStop = state.disconnect();
+    saveGate.complete();
+    stopGate.complete();
+    await Future.wait([importing, cancelledConnect, firstStop]);
+    expect(starts(), isEmpty);
+
+    // 已连接下点「断开」紧接着点「连接」，第二次 start 必须等 stop 完成后才发出。
+    calls.clear();
+    statusSink.success('started');
+    await pumpEventQueue();
+    final secondStopGate = Completer<void>();
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'checkConfig') return null;
+      calls.add(call);
+      if (call.method == 'stop') {
+        statusSink.success('stopping');
+        await secondStopGate.future;
+        statusSink.success('stopped');
+      }
+      return null;
+    });
+    final stopping = state.disconnect();
+    final reconnecting = state.connect();
+    await pumpEventQueue();
+    expect(calls.map((c) => c.method), ['stop']);
+    secondStopGate.complete();
+    await Future.wait([stopping, reconnecting]);
+    expect(calls.map((c) => c.method), ['stop', 'start']);
+  });
+
+  test('切模式或选节点途中 VPN 断开不抛残留连接异常，迟到 AutoSelection 与失效选中项均安全兜底', () async {
+    // 指向不存在端口模拟内核刚在 saveConfig 期间退出。
+    final closedServer = await HttpServer.bind('127.0.0.1', 0);
+    final deadPort = closedServer.port;
+    await closedServer.close(force: true);
+    HttpOverrides.global = _LocalApi(deadPort);
+    addTearDown(() => HttpOverrides.global = null);
+
+    SharedPreferences.setMockInitialValues({'selected': 'ghost-node'});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    // 冷启动发现偏好里的选中节点已不存在时立即回退 auto。
+    expect(state.selected, autoTag);
+
+    await state.importText('hy2://a@x.com#one');
+    final id = state.nodes.single.id;
+    // 选择不存在的节点 ID 时安全回退 autoTag。
+    await state.select('non-existent');
+    expect(state.selected, autoTag);
+
+    statusSink.success('started');
+    await pumpEventQueue();
+    var notifications = 0;
+    state.addListener(() => notifications++);
+    statusSink.success({'auto': id});
+    statusSink.success({'auto': id}); // 相同 ID 不重复通知。
+    await pumpEventQueue();
+    expect(state.autoPick?.id, id);
+    expect(notifications, 1);
+
+    // saveConfig 执行期间状态变为 stopped，后续不再请求已关闭的 clash_api。
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      calls.add(call);
+      if (call.method == 'saveConfig') {
+        statusSink.success('stopped');
+      }
+      return null;
+    });
+    await state.setMode(RouteMode.global);
+    expect(state.mode, RouteMode.global);
+    expect(state.autoPick, isNull);
+
+    // 未连接状态下迟到的 AutoSelection 事件不会污染 autoPick。
+    statusSink.success({'auto': id});
+    await pumpEventQueue();
+    expect(state.autoPick, isNull);
+  });
+
+  test('损坏的更新缓存启动时自愈清除', () async {
+    SharedPreferences.setMockInitialValues({
+      'clash_secret': 'fixed',
+      'latest_release': '{broken-json',
+    });
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'versions') {
+        return {'app': '0.6.4', 'core': '1.14.12'};
+      }
+      return null;
+    });
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    expect(state.availableUpdate, isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.containsKey('latest_release'), isFalse);
+  });
 }

@@ -9,10 +9,15 @@ String describeConfigError(
   List<Node> nodes,
   List<dynamic> outbounds,
 ) {
-  final index = _index.firstMatch(message);
-  final tag = index == null
-      ? _tag.firstMatch(message)?.group(1)
-      : outbounds[int.parse(index[1]!)]['tag'];
+  final matchIndex = switch (_index.firstMatch(message)) {
+    final match? => int.tryParse(match[1]!),
+    null => null,
+  };
+  final entry =
+      matchIndex != null && matchIndex >= 0 && matchIndex < outbounds.length
+      ? outbounds[matchIndex]
+      : null;
+  final tag = entry is Map ? entry['tag'] : _tag.firstMatch(message)?.group(1);
   final node = nodes.where((n) => n.id == tag).firstOrNull;
   final name = node?.name ?? (nodes.length == 1 ? nodes.single.name : null);
   final reason = switch (message) {

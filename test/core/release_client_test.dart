@@ -200,5 +200,78 @@ void main() {
       // 101->50%, 102->51%, 103->51%(去重跳过), 200->100%。
       expect(progress, [50, 51, 100]);
     });
+
+    test('残留超长文件、HTTP 416 或错误 Content-Range 均清理坏半截包并可在重试时恢复', () async {
+      for (final mode in ['oversized', '416', 'bad-range']) {
+        final edgeServer = await HttpServer.bind(
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        addTearDown(() => edgeServer.close(force: true));
+        var calls = 0;
+        final seenRanges = <String?>[];
+        edgeServer.listen((request) async {
+          seenRanges.add(request.headers.value('range'));
+          if (++calls == 1 && mode != 'oversized') {
+            if (mode == '416') {
+              request.response.statusCode =
+                  HttpStatus.requestedRangeNotSatisfiable;
+            } else {
+              request.response
+                ..statusCode = HttpStatus.partialContent
+                ..headers.set(HttpHeaders.contentRangeHeader, 'bytes 0-3/4')
+                ..write('apk!');
+            }
+          } else {
+            request.response.write('apk!');
+          }
+          await request.response.close();
+        });
+        final edgeFile = File(
+          '${Directory.systemTemp.path}/kite-9.9.9-$mode.$pid.apk',
+        )..writeAsStringSync(mode == 'oversized' ? 'oversized-stale-apk' : 'ap');
+        addTearDown(() {
+          if (edgeFile.existsSync()) edgeFile.deleteSync();
+        });
+        final edgeRelease = (
+          version: '9.9.9-$mode.$pid',
+          apk: Uri.http('127.0.0.1:${edgeServer.port}', '/file'),
+          size: 4,
+          digest: digest.toUpperCase(),
+          notice: '公告',
+        );
+        final parsed = parseRelease(
+          jsonEncode({
+            'tag_name': 'v9.9.9-$mode.$pid',
+            'body': '公告',
+            'assets': [
+              {
+                'name': 'kite-v9.9.9-$mode.$pid.apk',
+                'size': 4,
+                'digest': 'sha256:${digest.toUpperCase()}',
+              },
+            ],
+          }),
+          '0.1.0',
+        )!;
+        expect(parsed.digest, digest);
+
+        if (mode == 'oversized') {
+          final recovered = await downloadRelease(edgeRelease, (_) {});
+          expect(recovered.readAsStringSync(), 'apk!');
+          expect(seenRanges, [null]);
+        } else {
+          await expectLater(
+            downloadRelease(edgeRelease, (_) {}),
+            throwsA(isA<UpdateException>()),
+          );
+          expect(edgeFile.existsSync(), isFalse);
+
+          final retried = await downloadRelease(edgeRelease, (_) {});
+          expect(retried.readAsStringSync(), 'apk!');
+          expect(seenRanges, ['bytes=2-', null]);
+        }
+      }
+    });
   });
 }

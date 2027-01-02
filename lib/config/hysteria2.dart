@@ -72,7 +72,7 @@ class Hysteria2Fields {
     removePortsFrom
       ..remove('server_port')
       ..remove('server_ports');
-    final tls = {...?base['tls'] as Map<String, dynamic>?}
+    final tls = {...?_read<Map<String, dynamic>>(base, 'tls')}
       ..remove('server_name')
       ..remove('insecure');
     return {
@@ -209,5 +209,13 @@ int? _hopNanos(String? text) {
 
 String _formatRange(String range) {
   final ends = range.split(':');
-  return ends.first == ends.last ? ends.first : ends.join('-');
+  if (ends.length != 2) {
+    throw FormatException('server_ports 格式应为 起始端口:结束端口: $range');
+  }
+  final start = parsePort(ends.first);
+  final end = parsePort(ends.last);
+  if (start > end) {
+    throw FormatException('端口范围有误: $range');
+  }
+  return start == end ? '$start' : '$start-$end';
 }

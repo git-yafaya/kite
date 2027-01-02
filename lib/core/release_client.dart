@@ -51,7 +51,7 @@ AppRelease? parseRelease(String body, String installed) {
           version: version.toString(),
           apk: Uri.https('github.com', '/$_repo/releases/download/$tag/$name'),
           size: size,
-          digest: digest.substring(_sha256.length),
+          digest: digest.substring(_sha256.length).toLowerCase(),
           notice: notice,
         );
       }
@@ -89,19 +89,23 @@ Future<File> downloadRelease(
 }) async {
   // 安卓上是 code_cache 目录，升级后系统会清空，不用自己删旧包。
   final file = File('${Directory.systemTemp.path}/kite-${release.version}.apk');
-  final saved = file.existsSync() ? file.lengthSync() : 0;
+  var saved = file.existsSync() ? file.lengthSync() : 0;
+  if (saved > release.size) {
+    file.deleteSync();
+    saved = 0;
+  }
   if (saved != release.size) {
     await _fetchApk(
       release,
       file,
-      saved < release.size ? saved : 0,
+      saved,
       onProgress,
       connectTimeout: connectTimeout,
       idleTimeout: idleTimeout,
     );
   }
   final digest = await sha256.bind(file.openRead()).first;
-  if ('$digest' != release.digest) {
+  if ('$digest' != release.digest.toLowerCase()) {
     file.deleteSync();
     throw const UpdateException('安装包有误，请重试');
   }
@@ -123,10 +127,21 @@ Future<void> _fetchApk(
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
     }
     final response = await request.close().timeout(idleTimeout);
+    if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+      if (file.existsSync()) file.deleteSync();
+      throw const UpdateException('安装包续传失效，请重试');
+    }
     // 服务器不支持续传时返回 200 和完整内容，要从头写。
     final resumed = response.statusCode == HttpStatus.partialContent;
     if (!resumed && response.statusCode != HttpStatus.ok) {
       throw UpdateException('下载失败（HTTP ${response.statusCode}）');
+    }
+    final contentRange = response.headers.value(HttpHeaders.contentRangeHeader);
+    if (resumed &&
+        contentRange != null &&
+        !contentRange.startsWith('bytes $offset-')) {
+      if (file.existsSync()) file.deleteSync();
+      throw const UpdateException('安装包续传范围有误，请重试');
     }
     var received = resumed ? offset : 0;
     var lastPercent = -1;
@@ -138,7 +153,7 @@ Future<void> _fetchApk(
       await sink.addStream(
         response.timeout(idleTimeout).map((chunk) {
           received += chunk.length;
-          final percent = received * 100 ~/ release.size;
+          final percent = (received * 100 ~/ release.size).clamp(0, 100);
           if (percent != lastPercent) {
             lastPercent = percent;
             onProgress(percent);

@@ -130,10 +130,24 @@ void main() {
     expect(() => apply('abc', ''), throwsFormatException);
   });
 
-  test('缺少服务器地址时拒绝', () {
+  test('缺少服务器地址或 server_ports 缺少冒号、段数异常及错误 tls 类型时拒绝', () {
     expect(
       () => const Hysteria2Fields().applyTo(const {}),
       throwsFormatException,
     );
+    expect(
+      () => const Hysteria2Fields(server: 'x.com').applyTo({'tls': 'bad'}),
+      throwsFormatException,
+    );
+    for (final bad in ['443-8443', '443:99999:443', '443:8443:9000', ':443']) {
+      expect(
+        () => Hysteria2Fields.fromOutbound({
+          ...outbound,
+          'server_ports': [bad],
+        }),
+        throwsFormatException,
+        reason: bad,
+      );
+    }
   });
 }

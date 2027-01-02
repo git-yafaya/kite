@@ -52,13 +52,11 @@ void main() {
 
   test('真实 sing-box v1.14.12 嗅探前分级规则与各类取反子句零误判', () {
     final cases = <(String, DirectReason)>[
-      // 1. 嗅探前/后用户指定直连（含排除更具体的代理子域名、多个代理 IP/域名、域名包含 invert 单词等）
+      // 1. 嗅探前/后用户指定直连（拆分后的独立 IP 规则、独立域名规则、排除代理子域名/IP 等）
+      ('ip_cidr=8.8.4.4/32 clash_mode=Rule => route(direct)', DirectReason.siteRule),
+      ('domain_suffix=a.com clash_mode=Rule => route(direct)', DirectReason.siteRule),
       (
-        'domain_suffix=a.com ip_cidr=8.8.4.4/32 clash_mode=Rule => route(direct)',
-        DirectReason.siteRule,
-      ),
-      (
-        'domain_suffix=example.com ip_cidr=2001:db8::1/128 clash_mode=Rule && !(ip_cidr=[192.168.1.2/32 1.2.3.4/32]) && !(domain_suffix=[www.example.com a.cn]) => route(direct)',
+        'domain_suffix=example.com clash_mode=Rule && !(ip_cidr=9.9.9.9/32) && !(domain_suffix=secret.example.com) => route(direct)',
         DirectReason.siteRule,
       ),
       (
@@ -67,10 +65,10 @@ void main() {
       ),
       ('domain_suffix=invert.com clash_mode=Rule', DirectReason.siteRule),
       ('ip_cidr=2001:db8::1/128 clash_mode=Rule', DirectReason.siteRule),
-      // 2. 嗅探前局域网直连（含排除代理 IP 与代理域名，绝不被 !(ip_cidr=...) / !(domain_suffix=...) 误判为 siteRule）
+      // 2. 嗅探前局域网直连（含排除代理 IP、延后直连 IP 及超过 3 项时的省略号写法）
       ('ip_is_private=true clash_mode=Rule => route(direct)', DirectReason.lan),
       (
-        'ip_is_private=true clash_mode=Rule && !(ip_cidr=[192.168.1.2/32 1.2.3.4/32]) && !(domain_suffix=[www.example.com a.cn]) => route(direct)',
+        'ip_is_private=true clash_mode=Rule && !(ip_cidr=[9.9.9.9/32 192.168.1.50/32 1.2.3.4/32...]) && !(domain_suffix=[secret.example.com other.org]) => route(direct)',
         DirectReason.lan,
       ),
       (

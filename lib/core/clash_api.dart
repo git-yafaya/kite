@@ -81,30 +81,70 @@ class ClashApi {
 
   void close() => _client?.close(force: true);
 
-  /// 等首条日志时内核可能还没发响应头。取消要能中止请求，也要能取消已开始的响应流。
-  Stream<Map<String, dynamic>> _jsonLines(String path) async* {
-    final request = await _open('GET', path);
-    try {
-      // yield* 会把取消传给响应流。await for 要等下一条日志才能退出。
-      final response = _send(request, path);
-      yield* response
-          .asStream()
-          .asyncExpand((body) => body)
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .transform(_logDecoder);
-    } finally {
-      request.abort();
+  /// 等首条日志时内核可能还没发响应头。建连中、等响应头与流式读取任一阶段取消都立即释放连接。
+  Stream<Map<String, dynamic>> _jsonLines(String path) {
+    late final StreamController<Map<String, dynamic>> controller;
+    var cancelled = false;
+    HttpClientRequest? request;
+    StreamSubscription<Map<String, dynamic>>? subscription;
+
+    Future<void> stop() async {
+      if (cancelled) return;
+      cancelled = true;
+      request?.abort();
+      await subscription?.cancel();
     }
+
+    controller = StreamController<Map<String, dynamic>>(
+      onListen: () async {
+        try {
+          final opened = await _open('GET', path);
+          if (cancelled) {
+            opened.abort();
+            return;
+          }
+          request = opened;
+          final response = await _send(opened, path);
+          if (cancelled) {
+            opened.abort();
+            try {
+              final socket = await response.detachSocket();
+              socket.destroy();
+            } catch (_) {}
+            return;
+          }
+          subscription = response
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .transform(_logDecoder)
+              .listen(
+                controller.add,
+                onError: controller.addError,
+                onDone: () {
+                  if (!cancelled) unawaited(controller.close());
+                },
+              );
+        } catch (error, stack) {
+          if (!cancelled) {
+            controller.addError(error, stack);
+            await controller.close();
+          }
+        }
+      },
+      onCancel: stop,
+    );
+    return controller.stream;
   }
 
   static final _logDecoder =
       StreamTransformer<String, Map<String, dynamic>>.fromHandlers(
-        handleData: (line, sink) =>
-            sink.add(jsonDecode(line) as Map<String, dynamic>),
+        handleData: (line, sink) {
+          if (line.trim().isEmpty) return;
+          sink.add(jsonDecode(line) as Map<String, dynamic>);
+        },
         handleError: (error, stack, sink) {
-          // 内核断开时立即结束，避免 LineSplitter 随后把半行当成完整 JSON。
-          if (error is HttpException) {
+          // 内核断开或被中止时立即结束，避免 LineSplitter 随后把半行当成完整 JSON。
+          if (error is HttpException || error is SocketException) {
             sink.close();
           } else {
             sink.addError(error, stack);
@@ -125,19 +165,31 @@ class ClashApi {
     Map<String, dynamic>? body,
     Duration? timeout,
   }) async {
+    final stopwatch = timeout == null ? null : (Stopwatch()..start());
+    Duration remaining() {
+      final left = timeout! - stopwatch!.elapsed;
+      return left > Duration.zero ? left : Duration.zero;
+    }
+
     final opening = _open(method, path);
-    final request = await (timeout == null
-        ? opening
-        : opening.timeout(timeout));
-    HttpClientResponse? response;
+    final HttpClientRequest request;
+    if (timeout == null) {
+      request = await opening;
+    } else {
+      try {
+        request = await opening.timeout(remaining());
+      } on TimeoutException {
+        unawaited(opening.then((req) => req.abort(), onError: (_) {}));
+        rethrow;
+      }
+    }
+
+    var timedOut = false;
     final guard = timeout == null
         ? null
-        : Timer(timeout, () {
+        : Timer(remaining(), () {
+            timedOut = true;
             request.abort(TimeoutException(null, timeout));
-            response?.detachSocket().then(
-              (socket) => socket.destroy(),
-              onError: (_) {},
-            );
           });
     try {
       if (body != null) {
@@ -147,9 +199,17 @@ class ClashApi {
         request.add(encoded);
       }
       final sent = _send(request, path);
-      response = await (timeout == null ? sent : sent.timeout(timeout));
-      final decoded = utf8.decodeStream(response);
-      return await (timeout == null ? decoded : decoded.timeout(timeout));
+      final response = await (timeout == null
+          ? sent
+          : sent.timeout(remaining()));
+      // 在响应字节流上直接限时，超时取消订阅会由 dart:io 主动销毁底层连接。
+      final stream = timeout == null
+          ? response
+          : response.timeout(remaining());
+      return await utf8.decodeStream(stream);
+    } on IOException {
+      if (timedOut) throw TimeoutException(null, timeout);
+      rethrow;
     } finally {
       guard?.cancel();
     }
