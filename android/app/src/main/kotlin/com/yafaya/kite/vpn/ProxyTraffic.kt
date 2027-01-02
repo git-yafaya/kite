@@ -58,6 +58,11 @@ internal class ProxyTraffic(initial: Bytes = Bytes()) {
     val currentTotal: Bytes
         get() = total
 
+    /** 距上次每秒采样以来尚未结算的下行字节，用于不打乱速率统计的首轮精准断流检查。 */
+    @get:Synchronized
+    val pendingDown: Long
+        get() = total.down - last.down
+
     /** 重载前补齐活跃连接最后不足一秒的部分。 */
     @Synchronized
     fun finish(snapshot: Map<String, Bytes>): Bytes {

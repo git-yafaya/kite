@@ -1,44 +1,98 @@
 package com.yafaya.kite.vpn
 
+/** 单次切片提取主机或去方括号的 IPv6 字面量，避免产生中间字符串分配。 */
+internal fun extractSite(destination: String): String {
+    val colon = destination.lastIndexOf(':')
+    val end = if (colon >= 0) colon else destination.length
+    if (end >= 2 && destination[0] == '[' && destination[end - 1] == ']') {
+        return destination.substring(1, end - 1)
+    }
+    return if (colon >= 0) destination.substring(0, end) else destination
+}
+
 /** 一次流量去向订阅只保留活跃连接和还未发给 Flutter 的增量。 */
 internal class FlowBatch {
     private data class Route(val site: String, val outbound: String, val rule: String)
-    private data class Active(val route: Route, var bytes: Long)
+    private class Accumulator(val route: Route, var generation: Long, var bytes: Long)
+    private class Active(var acc: Accumulator, var bytes: Long)
 
-    private val active = mutableMapOf<String, Active>()
-    private val pending = mutableMapOf<Route, Long>()
-    val hasChanges get() = pending.isNotEmpty()
+    private val active = HashMap<String, Active>()
+    private val pending = LinkedHashMap<Route, Accumulator>()
+    private var generation = 0L
+
+    @Volatile var hasChanges = false
+        private set
+
+    @Volatile var hasActive = false
+        private set
 
     fun open(id: String, destination: String, outbound: String, rule: String, bytes: Long) {
         // displayDestination 已优先使用嗅探到的域名，端口不参与分组。
-        val site = destination.substringBeforeLast(':').removeSurrounding("[", "]")
-        val route = Route(site, outbound, rule)
-        active[id] = Active(route, bytes)
-        add(route, bytes)
+        val route = Route(extractSite(destination), outbound, rule)
+        val existing = pending[route]
+        val acc = if (existing != null) {
+            existing.bytes += bytes
+            existing
+        } else {
+            Accumulator(route, generation, bytes).also {
+                pending[route] = it
+                hasChanges = true
+            }
+        }
+        active[id] = Active(acc, bytes)
+        hasActive = true
     }
 
     fun update(id: String, delta: Long) {
-        val connection = active[id] ?: return
         if (delta == 0L) return
+        val connection = active[id] ?: return
         connection.bytes += delta
-        add(connection.route, delta)
+        connection.acc = addToPending(connection.acc, delta)
     }
 
     fun close(id: String, total: Long?) {
         val connection = active.remove(id) ?: return
+        hasActive = active.isNotEmpty()
         // 关闭时内核给的是总量，补上最后一次更新以后的字节。
-        if (total != null && total != connection.bytes) add(connection.route, total - connection.bytes)
+        if (total != null && total != connection.bytes) {
+            addToPending(connection.acc, total - connection.bytes)
+        }
     }
 
-    private fun add(route: Route, bytes: Long) {
-        pending[route] = (pending[route] ?: 0L) + bytes
+    private fun addToPending(acc: Accumulator, delta: Long): Accumulator {
+        if (acc.generation == generation) {
+            acc.bytes += delta
+            return acc
+        }
+        val current = pending[acc.route]
+        if (current != null) {
+            current.bytes += delta
+            return current
+        }
+        acc.generation = generation
+        acc.bytes = delta
+        pending[acc.route] = acc
+        hasChanges = true
+        return acc
     }
 
     fun drain(): List<Map<String, Any>> {
-        val changes = pending.map { (route, bytes) ->
-            mapOf("site" to route.site, "outbound" to route.outbound, "rule" to route.rule, "bytes" to bytes)
+        if (pending.isEmpty()) return emptyList()
+        val changes = ArrayList<Map<String, Any>>(pending.size)
+        for (acc in pending.values) {
+            val route = acc.route
+            changes.add(
+                HashMap<String, Any>(6).apply {
+                    put("site", route.site)
+                    put("outbound", route.outbound)
+                    put("rule", route.rule)
+                    put("bytes", acc.bytes)
+                },
+            )
         }
         pending.clear()
+        generation++
+        hasChanges = false
         return changes
     }
 }

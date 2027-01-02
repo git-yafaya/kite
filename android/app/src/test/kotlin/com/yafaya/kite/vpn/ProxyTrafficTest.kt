@@ -50,4 +50,16 @@ class ProxyTrafficTest {
         assertEquals(TrafficSample(Bytes(4, 8), Bytes(22, 35)), next.sample())
         assertEquals(Bytes(), ProxyTraffic().sample().total)
     }
+
+    @Test fun pendingDownInspectsUnsampledBytesWithoutConsumingNextSample() {
+        val traffic = ProxyTraffic()
+        assertEquals(0L, traffic.pendingDown)
+        traffic.record("a", "tun-in", "vless", Bytes(10, 42), false)
+        assertEquals(42L, traffic.pendingDown)
+        traffic.update("a", Bytes(5, 18))
+        assertEquals(60L, traffic.pendingDown)
+        // 读取 pendingDown 不改变下一次整秒采样的速率结算
+        assertEquals(TrafficSample(Bytes(15, 60), Bytes(15, 60)), traffic.sample())
+        assertEquals(0L, traffic.pendingDown)
+    }
 }

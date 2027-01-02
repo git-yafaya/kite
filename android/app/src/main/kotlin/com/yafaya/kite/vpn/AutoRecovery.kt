@@ -2,8 +2,9 @@ package com.yafaya.kite.vpn
 
 /** 新请求长时间收不到响应时触发组测速，节点是否可用仍由 sing-box 判断。时间单位为毫秒。 */
 internal class AutoRecovery {
-    private companion object {
-        const val STALL_MS = 3_000L
+    internal companion object {
+        // 2 秒无任何下行字节足以越过单次无线丢包重传 (RTO ~1s + 握手)，同时让死节点首轮切换提速 1 秒以上。
+        const val STALL_MS = 2_000L
         // 与 sing-box 的 DNSTimeout 一致。间隔更久的独立解析从头计时。
         const val DNS_TIMEOUT_MS = 10_000L
         const val IDLE_MS = 30_000L
@@ -65,7 +66,16 @@ internal class AutoRecovery {
         lastProxyDemand = now
     }
 
-    /** 复用亮屏时的每秒采样。持续发起请求也不能推迟第一条请求的检测时间。 */
+    /** 首轮连接断流距离满足探测条件还需等待的精确毫秒数；消除 1 秒采样相位抖动，退避期返回 null 交由周期采样兜底。 */
+    @Synchronized
+    fun nextProbeDelayMs(now: Long): Long? {
+        if (selected == null || awaitingGroup || retryGap > 0L) return null
+        val connection = connectionSince ?: return null
+        val readyAt = maxOf(connection + STALL_MS, lastProbeAt + PROBE_GAP_MS)
+        return maxOf(0L, readyAt - now)
+    }
+
+    /** 复用亮屏采样或首轮定时检查。持续发起请求也不能推迟第一条请求的检测时间。 */
     @Synchronized
     fun needsProbe(now: Long, downloaded: Long): Boolean {
         if (downloaded > 0 || now - lastDemand >= IDLE_MS) {

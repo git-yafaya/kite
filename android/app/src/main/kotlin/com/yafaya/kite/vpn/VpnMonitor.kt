@@ -37,6 +37,7 @@ internal class VpnMonitor(
         addCommand(Libbox.CommandClashMode)
     })
     private var ticker: ScheduledFuture<*>? = null
+    private var probeCheck: ScheduledFuture<*>? = null
     private var closed = false
     private var title = "已连接"
     private var speed = Bytes()
@@ -77,15 +78,7 @@ internal class VpnMonitor(
         ticker = kernelThread.scheduleAtFixedRate({
             val sample = traffic.sample()
             publish(sample)
-            if (recovery.needsProbe(SystemClock.elapsedRealtime(), sample.speed.down)) {
-                try {
-                    client.urlTest("auto")
-                } catch (e: Exception) {
-                    // 请求未发出，不会收到这次测速的分组回调。
-                    recovery.onGroupResult(false)
-                    Log.w("Kite", "自动组测速请求失败", e)
-                }
-            }
+            probeIfNeeded(sample.speed.down)
         }, 1, 1, TimeUnit.SECONDS)
         syncRecovery()
     }
@@ -93,7 +86,38 @@ internal class VpnMonitor(
     private fun stopSampling() {
         ticker?.cancel(false)
         ticker = null
+        probeCheck?.cancel(false)
+        probeCheck = null
         syncRecovery()
+    }
+
+    private fun probeIfNeeded(downloaded: Long) {
+        if (closed || ticker == null) return
+        if (recovery.needsProbe(SystemClock.elapsedRealtime(), downloaded)) {
+            try {
+                client.urlTest("auto")
+            } catch (e: Exception) {
+                // 请求未发出，不会收到这次测速的分组回调。
+                recovery.onGroupResult(false)
+                Log.w("Kite", "自动组测速请求失败", e)
+            }
+        }
+    }
+
+    /** 首条新连接进入静默等待时预约一次到点检查，消除最多近 1 秒的采样周期对齐延迟。 */
+    private fun scheduleFirstStallCheck() {
+        val now = SystemClock.elapsedRealtime()
+        val delayMs = recovery.nextProbeDelayMs(now) ?: return
+        kernelThread.execute {
+            if (closed || ticker == null) return@execute
+            val active = probeCheck
+            if (active != null && !active.isDone) return@execute
+            val latestDelay = recovery.nextProbeDelayMs(SystemClock.elapsedRealtime()) ?: delayMs
+            probeCheck = kernelThread.schedule({
+                probeCheck = null
+                probeIfNeeded(traffic.pendingDown)
+            }, latestDelay, TimeUnit.MILLISECONDS)
+        }
     }
 
     private fun syncRecovery() {
@@ -139,6 +163,7 @@ internal class VpnMonitor(
     override fun writeConnectionEvents(events: ConnectionEvents) {
         val iterator = events.iterator()
         val snapshot = events.reset
+        var checkStall = false
         while (iterator.hasNext()) {
             val event = iterator.next()
             val id = event.getID()
@@ -155,22 +180,31 @@ internal class VpnMonitor(
                     traffic.record(id, inbound, item.outboundType, Bytes(item.uplinkTotal, item.downlinkTotal), ended)
                     if (!ended && !snapshot && inbound == "tun-in" && (item.network == "tcp" || item.protocol == "quic")) {
                         recovery.onConnect(item.outbound, SystemClock.elapsedRealtime())
+                        checkStall = true
                     }
                 }
             }
         }
+        if (checkStall) scheduleFirstStallCheck()
     }
 
     override fun writeGroups(message: OutboundGroupIterator) {
-        val groups = buildMap {
-            while (message.hasNext()) message.next().let { put(it.tag, it) }
+        var proxySelected: String? = null
+        var auto: OutboundGroup? = null
+        while (message.hasNext()) {
+            val group = message.next()
+            when (group.tag) {
+                "proxy" -> proxySelected = group.selected
+                "auto" -> auto = group
+            }
         }
-        val tag = groups["proxy"]?.selected ?: return
-        val auto = groups["auto"] ?: return
-        val autoId = auto.selected.ifEmpty { null }
-        val available = auto.hasSuccessfulTest()
+        val tag = proxySelected ?: return
+        val autoGroup = auto ?: return
+        val autoId = autoGroup.selected.ifEmpty { null }
+        val available = autoGroup.hasSuccessfulTest()
         val name = if (tag == "auto") {
-            listOfNotNull("自动", names[autoId]).joinToString(" · ")
+            val selectedName = names[autoId]
+            if (selectedName != null) "自动 · $selectedName" else "自动"
         } else {
             names[tag] ?: return
         }

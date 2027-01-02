@@ -36,6 +36,7 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
     })
     private val main = Handler(Looper.getMainLooper())
     private val batch = FlowBatch()
+    private val publishTask = Runnable(::publish)
     @Volatile private var closed = false
 
     fun start() = kernelThread.execute {
@@ -55,12 +56,17 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
         kernelThread.execute { client.disconnect() }
     }
 
-    fun publishLater() = kernelThread.execute(::publish)
+    fun publishLater() {
+        // 静置无增量时直接在主线程短路，省去每秒跨线程投递空任务的开销。
+        if (!closed && batch.hasChanges) kernelThread.execute(publishTask)
+    }
 
     private fun publish() {
         if (closed || !batch.hasChanges) return
         val changes = batch.drain()
-        main.post { if (!closed) sink.success(changes) }
+        if (changes.isNotEmpty()) {
+            main.post { if (!closed) sink.success(changes) }
+        }
     }
 
     override fun writeConnectionEvents(events: ConnectionEvents) = kernelThread.execute {
@@ -70,7 +76,7 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
             val event = iterator.next()
             when (event.type.toLong()) {
                 Libbox.ConnectionEventNew -> {
-                    val item = event.connection
+                    val item = event.connection ?: continue
                     // 首批还含打开页面前已关闭的历史连接。只从当前活跃的 TUN 连接开始。
                     if (item.closedAt != 0L || item.inbound != "tun-in") continue
                     batch.open(
@@ -78,10 +84,17 @@ private class FlowSession(private val sink: EventChannel.EventSink) : CommandEve
                         item.uplinkTotal + item.downlinkTotal,
                     )
                 }
-                Libbox.ConnectionEventUpdate -> batch.update(event.getID(), event.uplinkDelta + event.downlinkDelta)
-                Libbox.ConnectionEventClosed -> batch.close(
-                    event.getID(), event.connection?.let { it.uplinkTotal + it.downlinkTotal },
-                )
+                Libbox.ConnectionEventUpdate -> {
+                    val delta = event.uplinkDelta + event.downlinkDelta
+                    if (delta != 0L && batch.hasActive) batch.update(event.getID(), delta)
+                }
+                Libbox.ConnectionEventClosed -> {
+                    if (batch.hasActive) {
+                        batch.close(
+                            event.getID(), event.connection?.let { it.uplinkTotal + it.downlinkTotal },
+                        )
+                    }
+                }
             }
         }
         // 打开页面时的快照立即可见。熄屏期间只合并后续增量，亮屏首帧再送出。
