@@ -8,11 +8,56 @@ Node? activeNode(AppState state) => state.selected == autoTag
     ? state.autoPick
     : state.nodes.firstWhere((node) => node.id == state.selected);
 
+/// 已测延迟中耗时最低的可用节点; 尚未测过或全部超时时为 null.
+Node? fastestTestedNode(AppState state) {
+  Node? best;
+  int? bestDelay;
+  for (final node in state.nodes) {
+    final delay = state.delays[node.id];
+    if (delay != null && (bestDelay == null || delay < bestDelay)) {
+      best = node;
+      bestDelay = delay;
+    }
+  }
+  return best;
+}
+
+/// 当前用于展示延迟的节点 ID:
+/// 手选时取该节点; 自动模式优先取内核 autoPick, 未连接时取最快实测节点 (若全部超时则取首节点以显示超时).
+String? effectiveDelayNodeId(AppState state) {
+  if (state.selected != autoTag) return activeNode(state)?.id;
+  if (state.autoPick case final pick?) return pick.id;
+  if (fastestTestedNode(state) case final fastest?) return fastest.id;
+  if (state.nodes.isNotEmpty &&
+      state.nodes.every((node) => delayTimedOut(state, node.id))) {
+    return state.nodes.first.id;
+  }
+  return null;
+}
+
 String selectedName(AppState state) {
-  final node = activeNode(state);
-  if (state.selected != autoTag) return node!.name;
+  final node = activeNode(state) ?? fastestTestedNode(state);
+  if (state.selected != autoTag) return activeNode(state)!.name;
   return node == null ? '自动' : '自动 · ${node.name}';
 }
+
+String selectedProtocolLabel(AppState state) {
+  if (state.selected == autoTag) {
+    final pick = state.autoPick ?? fastestTestedNode(state);
+    return pick == null ? '自动择优' : '自动择优 · ${protocolName(pick)}';
+  }
+  return protocolName(activeNode(state)!);
+}
+
+String routeModeSummary(RouteMode mode, {required bool connected}) =>
+    switch ((mode, connected)) {
+      (RouteMode.rule, false) => '规则分流就绪 · 轻触开启守护',
+      (RouteMode.global, false) => '全局代理就绪 · 轻触开启守护',
+      (RouteMode.direct, false) => '全直连模式就绪 · 轻触开启',
+      (RouteMode.rule, true) => '规则分流守护中 · 国内直连不绕路',
+      (RouteMode.global, true) => '全局代理守护中 · 全部流量经节点',
+      (RouteMode.direct, true) => '全直连运行中 · 不经过代理节点',
+    };
 
 String protocolName(Node node) => switch (node.outbound['type']) {
   'hysteria2' => 'Hysteria2',
@@ -22,7 +67,7 @@ String protocolName(Node node) => switch (node.outbound['type']) {
 
 /// 没测过时返回 null.
 String? delayLabel(AppState state, String? id) {
-  if (!state.delays.containsKey(id)) return null;
+  if (id == null || !state.delays.containsKey(id)) return null;
   final delay = state.delays[id];
   return delay == null ? '超时' : '$delay ms';
 }
@@ -41,7 +86,7 @@ String appScopeLabel(AppState state) => switch (state.appScope) {
 };
 
 bool delayTimedOut(AppState state, String? id) =>
-    state.delays.containsKey(id) && state.delays[id] == null;
+    id != null && state.delays.containsKey(id) && state.delays[id] == null;
 
 String directReasonLabel(DirectReason reason) => switch (reason) {
   DirectReason.mode => '直连模式',

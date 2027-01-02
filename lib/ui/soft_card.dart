@@ -1,13 +1,15 @@
-// 大圆角卡片: 可点的卡片按下时略微缩小, 选中时染上主色并描边, 也可以另指定底色.
+// 大圆角卡片: 可点的卡片按下时略微缩小, 平时带细腻微边框勾勒层次, 选中时染上主色并描边.
 import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
 List<BoxShadow> cardShadows(ColorScheme colors) => [
   BoxShadow(
-    color: colors.shadow.withValues(alpha: 0.06),
-    blurRadius: 16,
-    offset: const Offset(0, 4),
+    color: colors.shadow.withValues(
+      alpha: colors.brightness == Brightness.dark ? 0.22 : 0.05,
+    ),
+    blurRadius: 18,
+    offset: const Offset(0, 5),
   ),
 ];
 
@@ -37,14 +39,17 @@ class _SoftCardState extends State<SoftCard> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final hairline = context.kiteColors.cardBorder;
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(cardRadius),
     );
     return AnimatedScale(
       scale: _pressed ? 0.98 : 1,
+      curve: motionCurve,
       duration: motionDuration(context),
       child: AnimatedContainer(
         duration: motionDuration(context),
+        curve: motionCurve,
         decoration: ShapeDecoration(
           color:
               widget.color ??
@@ -57,7 +62,9 @@ class _SoftCardState extends State<SoftCard> {
               strokeAlign: BorderSide.strokeAlignOutside,
               color: widget.selected
                   ? colors.primary
-                  : colors.primary.withValues(alpha: 0),
+                  : widget.color != null
+                  ? Colors.transparent
+                  : hairline,
             ),
           ),
           shadows: cardShadows(colors),

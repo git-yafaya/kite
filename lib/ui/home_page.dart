@@ -94,11 +94,7 @@ class _TabsState extends State<_Tabs> {
     if (duration == Duration.zero) {
       _pages.jumpToPage(index);
     } else {
-      _pages.animateToPage(
-        index,
-        duration: duration,
-        curve: Curves.easeOutCubic,
-      );
+      _pages.animateToPage(index, duration: duration, curve: motionCurve);
     }
   }
 

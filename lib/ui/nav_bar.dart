@@ -1,7 +1,9 @@
-// 底部悬浮的胶囊导航, 选中背景在标签之间滑动.
+// 底部悬浮的胶囊导航, 选中背景在标签之间丝滑滑动并配刻度触感.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sliding_thumb.dart';
+import 'theme.dart';
 
 class NavBar extends StatelessWidget {
   const NavBar({
@@ -21,6 +23,7 @@ class NavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     return SafeArea(
       top: false,
       minimum: const EdgeInsets.only(bottom: 12),
@@ -33,11 +36,15 @@ class NavBar extends StatelessWidget {
             decoration: ShapeDecoration(
               color: colors.surfaceContainer,
               shape: StadiumBorder(
-                side: BorderSide(color: colors.surfaceContainerHigh),
+                side: BorderSide(
+                  color: dark
+                      ? context.kiteColors.cardBorder
+                      : colors.surfaceContainerHigh,
+                ),
               ),
               shadows: [
                 BoxShadow(
-                  color: colors.shadow.withValues(alpha: 0.12),
+                  color: colors.shadow.withValues(alpha: dark ? 0.34 : 0.10),
                   blurRadius: 24,
                   offset: const Offset(0, 8),
                 ),
@@ -69,13 +76,17 @@ class NavBar extends StatelessWidget {
     ({IconData icon, String label}) item,
   ) {
     final colors = Theme.of(context).colorScheme;
-    final color = i == index ? colors.primary : colors.onSurfaceVariant;
+    final selected = i == index;
+    final color = selected ? colors.primary : colors.onSurfaceVariant;
     return Semantics(
       button: true,
-      selected: i == index,
+      selected: selected,
       child: InkWell(
         customBorder: const StadiumBorder(),
-        onTap: () => onChanged(i),
+        onTap: () {
+          if (!selected) HapticFeedback.selectionClick();
+          onChanged(i);
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -88,7 +99,7 @@ class NavBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 height: 1.2,
-                fontWeight: FontWeight.w600,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 color: color,
               ),
             ),

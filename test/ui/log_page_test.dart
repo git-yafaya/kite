@@ -135,14 +135,33 @@ void main() {
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
     await tester.pumpAndSettle();
+    // 往下翻暂停自动滚动时显示回顶提示条.
+    expect(find.text('已暂停滚动 · 点此回到最新'), findsOneWidget);
     final reading = find.text('n${logLimit - 5}');
     final before = tester.getTopLeft(reading);
     send('info', 'later');
     await settle();
     expect(tester.getTopLeft(reading), before);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+    // 点按提示条一键回到最新日志并收起提示条.
+    await tester.tap(find.text('已暂停滚动 · 点此回到最新'));
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停滚动 · 点此回到最新'), findsNothing);
+    expect(find.text('later'), findsOneWidget);
+
+    // 支持按关键词搜索日志 (忽略大小写).
+    await tester.enterText(find.byType(TextField), 'LATE');
     await tester.pumpAndSettle();
     expect(find.text('later'), findsOneWidget);
+    expect(find.text('n${logLimit - 1}'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'nonexistent-keyword');
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合的日志'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('later'), findsOneWidget);
+    expect(find.text('n${logLimit - 1}'), findsOneWidget);
 
     // 断开后停止读取, 已有的日志还能看.
     await tester.runAsync(() async => status.success('stopped'));

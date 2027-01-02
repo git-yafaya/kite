@@ -1,4 +1,5 @@
-// 首页标签: 连接, 当前节点与延迟, 模式, 网速.
+// 首页标签: 连接, 当前节点与一键测延迟, 模式, 网速仪表.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/singbox_config.dart';
@@ -28,12 +29,19 @@ class DashboardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final started = state.status == VpnStatus.started;
+    final subtitle = switch (state.status) {
+      VpnStatus.stopped => routeModeSummary(state.mode, connected: false),
+      VpnStatus.started => routeModeSummary(state.mode, connected: true),
+      VpnStatus.starting => '正在建立安全隧道…',
+      VpnStatus.stopping => '正在释放隧道连接…',
+    };
     return ListView(
       padding: tabPadding(context),
       children: [
         const PageHeader('Kite'),
         ConnectCard(
           status: state.status,
+          subtitle: subtitle,
           onPressed: () => showVpnError(
             ScaffoldMessenger.of(context),
             started ? state.disconnect() : state.connect(),
@@ -55,23 +63,33 @@ class DashboardTab extends StatelessWidget {
               showVpnError(ScaffoldMessenger.of(context), state.setMode(mode)),
         ),
         _gap,
-        // 放在最后, 连上后出现时不会推动上面的卡片.
-        AnimatedSwitcher(
+        // 放在最后, AnimatedSize + 渐变切换消除连接/断开跳变, RepaintBoundary 隔离每秒重绘.
+        AnimatedSize(
           duration: motionDuration(context),
-          child: started
-              ? ValueListenableBuilder(
-                  valueListenable: state.traffic,
-                  builder: (_, data, _) =>
-                      SpeedCard(history: data.history, total: data.total),
-                )
-              : const SizedBox.shrink(),
+          curve: motionCurve,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: motionDuration(context),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: started
+                ? RepaintBoundary(
+                    key: const ValueKey('speed-active'),
+                    child: ValueListenableBuilder(
+                      valueListenable: state.traffic,
+                      builder: (_, data, _) =>
+                          SpeedCard(history: data.history, total: data.total),
+                    ),
+                  )
+                : const SizedBox.shrink(key: ValueKey('speed-idle')),
+          ),
         ),
       ],
     );
   }
 }
 
-/// 当前节点: 点卡片去换节点, 点右侧延迟重新测试.
+/// 当前节点: 点卡片去换节点, 未连接或已连接时均可直接在右侧胶囊一键测延迟.
 class _NodeCard extends StatelessWidget {
   const _NodeCard({required this.state, required this.onTap});
 
@@ -81,10 +99,13 @@ class _NodeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final canTest =
+        state.status == VpnStatus.started || state.status == VpnStatus.stopped;
     return SoftCard(
       onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           CardHeader(
             icon: Icons.dns_outlined,
@@ -95,26 +116,43 @@ class _NodeCard extends StatelessWidget {
               color: colors.onSurfaceVariant,
             ),
           ),
-          // 高度固定, 连上后出现延迟按钮时卡片不跳动.
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    selectedName(state),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      selectedName(state),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 4),
+                    Text(
+                      selectedProtocolLabel(state),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
-                if (state.status == VpnStatus.started)
-                  _delayButton(context, colors),
+              ),
+              if (canTest) ...[
+                const SizedBox(width: 10),
+                _delayButton(context, colors),
               ],
-            ),
+            ],
           ),
         ],
       ),
@@ -122,19 +160,39 @@ class _NodeCard extends StatelessWidget {
   }
 
   Widget _delayButton(BuildContext context, ColorScheme colors) {
-    final id = activeNode(state)?.id;
+    final id = effectiveDelayNodeId(state);
+    final tested = id != null && state.delays.containsKey(id);
+    final tierColor =
+        resolveDelayColor(context, tested: tested, delay: state.delays[id]) ??
+        colors.primary;
+    final dark = colors.brightness == Brightness.dark;
+    final fill = state.testing
+        ? colors.surfaceContainerHigh
+        : tierColor.withValues(alpha: dark ? 0.16 : 0.10);
     return TextButton(
       onPressed: state.testing
           ? null
-          : () => showTestError(context, state.testDelays()),
+          : () {
+              HapticFeedback.lightImpact();
+              showTestError(context, state.testDelays());
+            },
       style: TextButton.styleFrom(
-        padding: const EdgeInsets.only(left: 16),
-        alignment: Alignment.centerRight,
-        foregroundColor: delayTimedOut(state, id)
-            ? colors.error
-            : colors.primary,
+        minimumSize: const Size(0, 36),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        backgroundColor: fill,
+        foregroundColor: tierColor,
+        disabledBackgroundColor: fill,
+        disabledForegroundColor: colors.onSurfaceVariant,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: state.testing
+                ? Colors.transparent
+                : tierColor.withValues(alpha: dark ? 0.28 : 0.20),
+          ),
+        ),
         textStyle: const TextStyle(
-          fontSize: 15,
+          fontSize: 14,
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
         ),

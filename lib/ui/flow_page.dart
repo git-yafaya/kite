@@ -1,4 +1,5 @@
-// 流量去向页: 每个网址走的哪个节点还是直连, 新的在最上面, 点一下可以给它设规则. 只在页面打开且已连接时读取.
+// 流量去向页: 查看每个网址走代理还是直连, 支持按「最新 / 流量」排序及一键设规则. 只在页面打开且已连接时读取.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
@@ -9,8 +10,11 @@ import 'page_parts.dart';
 import 'row_card.dart';
 import 'search_field.dart';
 import 'sliding_selector.dart';
+import 'theme.dart';
 
 enum _Filter { all, proxy, direct }
+
+enum _Sort { latest, traffic }
 
 class FlowPage extends StatefulWidget {
   const FlowPage({super.key, required this.state});
@@ -25,6 +29,7 @@ class _FlowPageState extends State<FlowPage>
     with ConnectedStream<FlowPage, List<SiteFlow>> {
   List<SiteFlow> _flows = const [];
   _Filter _filter = _Filter.all;
+  _Sort _sort = _Sort.latest;
   String _query = '';
 
   @override
@@ -53,6 +58,9 @@ class _FlowPageState extends State<FlowPage>
             })
           flow,
     ];
+    if (_sort == _Sort.traffic) {
+      visible.sort((a, b) => b.bytes.compareTo(a.bytes));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('流量去向')),
       body: Column(
@@ -72,9 +80,20 @@ class _FlowPageState extends State<FlowPage>
                   onChanged: (filter) => setState(() => _filter = filter),
                 ),
                 const SizedBox(height: 12),
-                SearchField(
-                  hint: '搜索网址',
-                  onChanged: (query) => setState(() => _query = query),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SearchField(
+                        hint: '搜索网址',
+                        onChanged: (query) => setState(() => _query = query),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _FlowSortSwitch(
+                      value: _sort,
+                      onChanged: (sort) => setState(() => _sort = sort),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -113,6 +132,7 @@ class _FlowPageState extends State<FlowPage>
       ),
       result: direct == null ? '代理' : '直连',
       resultColor: direct == null ? null : colors.onSurfaceVariant,
+      resultPill: true,
       onTap: () => showFlowRuleDialog(context, widget.state, flow),
     );
   }
@@ -121,4 +141,71 @@ class _FlowPageState extends State<FlowPage>
   String _nodeName(String id) =>
       widget.state.nodes.where((node) => node.id == id).firstOrNull?.name ??
       '已删除的节点';
+}
+
+/// 紧凑的「最新 / 流量」双态切换胶囊, 与搜索栏并排不占纵向空间.
+class _FlowSortSwitch extends StatelessWidget {
+  const _FlowSortSwitch({required this.value, required this.onChanged});
+
+  final _Sort value;
+  final ValueChanged<_Sort> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget item(_Sort option, String label) {
+      final selected = value == option;
+      return Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: () {
+            if (!selected) HapticFeedback.selectionClick();
+            onChanged(option);
+          },
+          child: AnimatedContainer(
+            duration: motionDuration(context),
+            curve: motionCurve,
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            decoration: ShapeDecoration(
+              color: selected ? colors.primaryContainer : Colors.transparent,
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: selected
+                      ? colors.primary.withValues(alpha: 0.22)
+                      : Colors.transparent,
+                ),
+              ),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? colors.primary : colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainer,
+        shape: StadiumBorder(
+          side: BorderSide(color: context.kiteColors.cardBorder),
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [item(_Sort.latest, '最新'), item(_Sort.traffic, '流量')],
+        ),
+      ),
+    );
+  }
 }

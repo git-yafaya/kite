@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/state/app_state.dart';
@@ -215,9 +218,134 @@ void main() {
     expect(find.text('连接后可查看流量去向'), findsOneWidget);
   });
 
+  testWidgets('首页未连接时也能直接一键测延迟, 展示协议标签与最快候选三阶色', (tester) async {
+    tester.view.physicalSize = const Size(390, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final server = (await tester.runAsync(() async {
+      final srv = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      srv.listen((request) async {
+        final path = request.uri.path;
+        if (path.endsWith('/delay')) {
+          final id = Uri.decodeComponent(path.split('/')[2]);
+          final ms = id == 'fast' ? 42 : 260;
+          request.response
+            ..statusCode = 200
+            ..write(jsonEncode({'delay': ms}));
+        } else {
+          request.response.statusCode = 404;
+        }
+        await request.response.close();
+      });
+      return srv;
+    }))!;
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _LocalClashOverrides(server.port);
+    addTearDown(() async {
+      HttpOverrides.global = previousOverrides;
+      await tester.runAsync(() => server.close(force: true));
+    });
+
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var startedTest = 0;
+    messenger.setMockMethodCallHandler(const MethodChannel('kite/vpn'), (
+      call,
+    ) async {
+      if (call.method == 'startTest') startedTest++;
+      return call.method == 'versions' ? {'app': '1', 'core': '2'} : null;
+    });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/apps'),
+      (_) async => const <Object>[],
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('stopped')),
+    );
+    SharedPreferences.setMockInitialValues({
+      'domestic_apps_excluded': true,
+      'release_checked_at': DateTime.now().millisecondsSinceEpoch,
+      'nodes': jsonEncode([
+        {
+          'id': 'mid',
+          'name': '洛杉矶',
+          'outbound': {
+            'type': 'vless',
+            'server': 'la.example',
+            'server_port': 443,
+            'uuid': '11111111-1111-4111-a111-111111111111',
+            'tls': {'enabled': true},
+          },
+        },
+        {
+          'id': 'fast',
+          'name': '东京极速',
+          'outbound': {
+            'type': 'hysteria2',
+            'server': 'jp.example',
+            'server_port': 443,
+            'password': 'p',
+            'tls': {'enabled': true},
+          },
+        },
+      ]),
+    });
+    final state = (await tester.runAsync(AppState.load))!;
+    addTearDown(state.dispose);
+
+    Future<void> settleIo() async {
+      for (var i = 0; i < 15; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: HomePage(state: state),
+      ),
+    );
+    await settleIo();
+
+    // 未连接时首页即可见 "测延迟" 按钮与协议标签.
+    expect(find.text('未连接'), findsOneWidget);
+    expect(find.text('自动择优'), findsOneWidget);
+    expect(find.text('测延迟'), findsOneWidget);
+
+    await tester.tap(find.text('测延迟'));
+    await settleIo();
+
+    expect(startedTest, 1);
+    expect(find.text('自动 · 东京极速'), findsOneWidget);
+    expect(find.text('自动择优 · Hysteria2'), findsOneWidget);
+    expect(find.text('42 ms'), findsOneWidget);
+    final delayButton = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, '42 ms'),
+    );
+    final fg = delayButton.style?.foregroundColor?.resolve({});
+    expect(fg, lightTheme.extension<KiteColors>()!.delayFast);
+  });
+
   test('网速单位换算', () {
     expect(formatSpeed(1023), '1023 B/s');
     expect(formatSpeed(1536), '1.5 KB/s');
     expect(formatSpeed(5 * 1024 * 1024), '5.0 MB/s');
   });
+}
+
+class _LocalClashOverrides extends HttpOverrides {
+  _LocalClashOverrides(this.port);
+
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (_, _, _) =>
+            Socket.startConnect(InternetAddress.loopbackIPv4, port);
 }

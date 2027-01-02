@@ -9,37 +9,41 @@
   1px = Flutter 里的 1 个逻辑像素. 每段样式标了对应的 Dart 文件. 数据全是假的.
 -->
 <style>
-/* ---------- 配色: lib/ui/theme.dart, 只改每套的 3 个种子色 ---------- */
+/* ---------- 配色: lib/ui/theme.dart「霁青晴风 × 曜石清辉」Oklab 视觉体系 ---------- */
 :root {
-  --paper: #FAFBFB; --ink: #1E2A2F; --accent: #2A6B7C;
-  --page: color-mix(in oklab, var(--paper), var(--ink) 6%);
+  --paper: #FFFFFF; --ink: #101A21; --accent: #0B6E82;
+  --fast: #107651; --warn: #8F530A;
+  --page: color-mix(in oklab, color-mix(in oklab, var(--paper), var(--accent) 4.5%), var(--ink) 3.6%);
   --card: var(--paper);
-  --tint: color-mix(in oklab, var(--card), var(--accent) 16%);
+  --card-border: rgb(16 26 33 / .06);
+  --tint: color-mix(in oklab, var(--card), var(--accent) 13%);
   --hero: var(--accent); --on-hero: var(--paper);
-  --danger: color-mix(in oklab, #B5483A, var(--ink) 10%);
+  --danger: color-mix(in oklab, #C93B2B, var(--ink) 8%);
   --shadow: var(--ink); --cloud: color-mix(in oklab, var(--tint), var(--paper) 65%);
   --dialog: var(--card); --scrim: rgb(0 0 0 / .38);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --paper: #151618; --ink: #E9EAEC; --accent: #8FB3D1;
+  --paper: #0E1217; --ink: #EAF0F5; --accent: #4AC2D8;
+  --fast: #45C996; --warn: #F0AE4E;
   --page: var(--paper);
   --card: color-mix(in oklab, var(--paper), var(--ink) 8%);
-  --tint: color-mix(in oklab, var(--card), var(--accent) 20%);
-  --hero: color-mix(in oklab, var(--paper), var(--accent) 45%); --on-hero: var(--ink);
-  --danger: color-mix(in oklab, #B5483A, var(--ink) 55%);
+  --card-border: rgb(234 240 245 / .09);
+  --tint: color-mix(in oklab, var(--card), var(--accent) 18%);
+  --hero: color-mix(in oklab, var(--paper), var(--accent) 44%); --on-hero: var(--ink);
+  --danger: color-mix(in oklab, #C93B2B, var(--ink) 52%);
   --shadow: #000; --cloud: color-mix(in oklab, var(--tint), var(--ink) 9%);
-  --dialog: color-mix(in oklab, var(--card), var(--ink) 6%); --scrim: rgb(0 0 0 / .6);
+  --dialog: color-mix(in oklab, var(--card), var(--ink) 6%); --scrim: rgb(0 0 0 / .64);
   color-scheme: dark;
 }
 :root {
   --raised: color-mix(in oklab, var(--card), var(--ink) 9%);
   --border: color-mix(in oklab, var(--card), var(--ink) 16%);
-  --muted: color-mix(in oklab, var(--paper), var(--ink) 72%);
+  --muted: color-mix(in oklab, var(--paper), var(--ink) 71%);
   --radius: 24px;
   --gap: 12px;
-  --time: 200ms;
-  --slide: cubic-bezier(.215, .61, .355, 1);
+  --time: 220ms;
+  --slide: cubic-bezier(.22, 1, .36, 1);
 }
 @media (prefers-reduced-motion: reduce) { :root { --time: 0ms; } }
 
@@ -90,7 +94,7 @@ input:focus-visible, textarea:focus-visible { outline: 0; }
 .icon-btn:disabled { color: color-mix(in srgb, var(--ink) 38%, transparent); }
 
 /* ---------- 卡片: soft_card.dart, card_group.dart ---------- */
-.card { display: block; width: 100%; padding: 16px; border-radius: var(--radius); background: var(--card); box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px transparent; transition: background-color var(--time), box-shadow var(--time), transform var(--time); }
+.card { display: block; width: 100%; padding: 16px; border-radius: var(--radius); background: var(--card); box-shadow: 0 5px 18px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px var(--card-border); transition: background-color var(--time), box-shadow var(--time), transform var(--time); }
 button.card:active:not(:disabled), .card.tap:has(> .hit:active) { transform: scale(.98); }
 .card.on { background: var(--tint); box-shadow: 0 4px 16px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px var(--accent); }
 .card-head { display: flex; align-items: center; gap: 8px; height: 20px; font-size: 14px; font-weight: 500; color: var(--muted); }
@@ -121,22 +125,31 @@ button.card .card-head { height: 21px; }
 
 /* ---------- 首页 ---------- */
 /* 连接卡片: connect_card.dart */
-.connect { display: flex; align-items: center; gap: 16px; padding: 20px; font-size: 26px; font-weight: 600; }
-.power { position: relative; width: 68px; height: 68px; flex: none; display: grid; place-items: center; color: var(--accent); }
-.power::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--tint); transition: background-color var(--time); }
+.connect { display: flex; align-items: center; gap: 16px; padding: 20px; font-size: 26px; font-weight: 700; box-shadow: 0 5px 18px color-mix(in srgb, var(--shadow) 6%, transparent), 0 0 0 1px var(--card-border); }
+.connect small { display: block; margin-top: 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); }
+.power { position: relative; width: 68px; height: 68px; flex: none; display: grid; place-items: center; color: var(--accent); border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 20%, transparent); }
+.power::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--tint); transition: background-color var(--time); }
 .power .ic { position: relative; width: 28px; height: 28px; }
 .power .ring { position: absolute; inset: 0; width: 68px; height: 68px; border-width: 2.5px; display: none; }
+[data-vpn="busy"] .power { box-shadow: none; }
 [data-vpn="busy"] .power .ring { display: block; }
-[data-vpn="on"] .connect { background: var(--hero); color: var(--on-hero); }
-[data-vpn="on"] .power { color: var(--hero); }
+[data-vpn="on"] .connect { background: var(--hero); color: var(--on-hero); box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 14%, transparent); }
+[data-vpn="on"] .connect small { color: color-mix(in srgb, var(--on-hero) 78%, transparent); }
+[data-vpn="on"] .power { color: var(--hero); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-hero) 26%, transparent); }
 [data-vpn="on"] .power::before { background: var(--on-hero); }
-/* 当前节点: dashboard_tab.dart. 整张卡片可点, 延迟按钮浮在上面 */
+/* 当前节点: dashboard_tab.dart. 整张卡片可点, 未连接与已连接均可测延迟 */
 .tap { position: relative; }
 .hit { position: absolute; inset: 0; width: 100%; border-radius: var(--radius); }
-.current { padding-bottom: 6px; }
-.current .row { display: flex; align-items: center; min-height: 48px; font-size: 18px; font-weight: 600; }
-.current .delay { position: relative; height: 48px; padding-left: 16px; font-size: 15px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
-.current .delay.bad { color: var(--danger); }
+.current { padding-bottom: 14px; }
+.current .row { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 18px; font-weight: 600; }
+.current .meta { display: block; margin-top: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.current .delay { position: relative; height: 36px; padding: 0 14px; border-radius: 99px; font-size: 14px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent); font-variant-numeric: tabular-nums; }
+.current .delay.fast, .node .fast { color: var(--fast); }
+.current .delay.fast { background: color-mix(in srgb, var(--fast) 12%, transparent); border-color: color-mix(in srgb, var(--fast) 24%, transparent); }
+.current .delay.mid, .node .mid { color: var(--warn); }
+.current .delay.mid { background: color-mix(in srgb, var(--warn) 12%, transparent); border-color: color-mix(in srgb, var(--warn) 24%, transparent); }
+.current .delay.bad, .node .bad { color: var(--danger); }
+.current .delay.bad { background: color-mix(in srgb, var(--danger) 12%, transparent); border-color: color-mix(in srgb, var(--danger) 24%, transparent); }
 /* 网速: speed_card.dart */
 .speed { padding: 0; overflow: hidden; }
 .speed .top { padding: 16px 16px 8px; }
@@ -152,7 +165,8 @@ button.card .card-head { height: 21px; }
 /* 每个来源一张卡, 一行一个节点. 延迟靠右对齐, 选中的行垫一层淡主色 */
 .nodes { padding: 6px; }
 .node { position: relative; display: flex; align-items: center; min-height: 60px; padding: 8px 10px; border-radius: 18px; transition: background-color var(--time); }
-.node.on { background: var(--tint); }
+.node.on { background: var(--tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent); }
+.node.on::before { content: ""; width: 3.5px; height: 22px; margin-right: 8px; border-radius: 2px; background: var(--accent); flex: none; }
 .node .hit { border-radius: inherit; }
 .node .text { flex: 1; min-width: 0; pointer-events: none; }
 .node b { display: block; font-size: 16px; line-height: 22px; font-weight: 500; }
@@ -210,8 +224,8 @@ button.card .card-head { height: 21px; }
 /* 日志: log_page.dart */
 .log { padding: 8px 16px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .log time { display: block; font-size: 12px; line-height: 17px; margin-bottom: 2px; color: var(--muted); }
-.log .warn, .log .error { font-weight: 600; color: var(--ink); }
-.log .error { color: var(--danger); }
+.log .warn, .log .error { display: inline-block; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.log .error { color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .hint { padding-top: 240px; text-align: center; color: var(--muted); }
 
 /* 编辑节点: node_page.dart */
@@ -310,13 +324,13 @@ button.card .card-head { height: 21px; }
       <div class="body stack" data-has-nodes>
         <div class="header"><h1>Kite</h1></div>
         <button class="card connect" data-act="connect">
-          <span class="grow" id="vpnText">未连接</span>
+          <span class="grow"><span id="vpnText">未连接</span><small id="vpnSub">规则分流就绪 · 轻触开启守护</small></span>
           <span class="power"><span class="spin ring"></span><svg class="ic"><use href="#i-power-settings-new"/></svg></span>
         </button>
         <div class="card tap current">
           <button class="hit" data-act="tab" data-i="1" aria-label="换节点"></button>
           <div class="card-head"><svg class="ic"><use href="#i-dns-outlined"/></svg><span class="grow">节点</span><span class="end"><svg class="ic"><use href="#i-chevron-right"/></svg></span></div>
-          <div class="row"><span class="grow ellipsis" id="currentName"></span><button class="delay" data-act="testDelays" id="currentDelay" hidden></button></div>
+          <div class="row"><span class="grow ellipsis"><span id="currentName"></span><span class="meta ellipsis" id="currentProto">自动择优</span></span><button class="delay" data-act="testDelays" id="currentDelay"></button></div>
         </div>
         <div class="card">
           <div class="card-head"><svg class="ic"><use href="#i-alt-route"/></svg><span class="grow">模式</span></div>
@@ -328,11 +342,18 @@ button.card .card-head { height: 21px; }
             <div class="values"><span id="down"></span><span id="up"></span></div>
             <div class="totals"><span id="downTotal"></span><span id="upTotal"></span></div>
           </div>
-          <svg viewBox="0 0 379 112" preserveAspectRatio="none" aria-hidden="true">
-            <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".24"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs>
+          <svg viewBox="0 0 379 118" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".01"/></linearGradient></defs>
+            <line x1="16" y1="20" x2="363" y2="20" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
+            <line x1="16" y1="62" x2="363" y2="62" stroke="var(--border)" stroke-opacity=".55" stroke-dasharray="4 4"/>
+            <line x1="0" y1="104" x2="379" y2="104" stroke="var(--border)" stroke-opacity=".55"/>
+            <text id="peakLabel" x="363" y="14" text-anchor="end" font-size="11" fill="var(--muted)" font-weight="500"></text>
             <path id="area" fill="url(#fade)"/>
-            <path id="upLine" fill="none" stroke="color-mix(in oklab, var(--card), var(--muted) 60%)" stroke-width="1.5"/>
-            <path id="downLine" fill="none" stroke="var(--accent)" stroke-width="2"/>
+            <path id="upLine" fill="none" stroke="color-mix(in oklab, var(--card), var(--muted) 62%)" stroke-width="1.5" stroke-linecap="round"/>
+            <path id="downLine" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>
+            <circle id="downHalo" r="6.5" fill="var(--accent)" fill-opacity=".2"/>
+            <circle id="downRing" r="4" fill="var(--card)"/>
+            <circle id="downDot" r="2.8" fill="var(--accent)"/>
           </svg>
         </div>
       </div>
@@ -615,29 +636,39 @@ function render() {
   });
 
   // 首页
+  const delayTier = ms => ms === undefined ? '' : (ms === null || ms > 350) ? 'bad' : ms < 150 ? 'fast' : 'mid';
+  const modeSub = {
+    rule: on ? '规则分流守护中 · 国内直连不绕路' : '规则分流就绪 · 轻触开启守护',
+    global: on ? '全局代理守护中 · 全部流量经节点' : '全局代理就绪 · 轻触开启守护',
+    direct: on ? '全直连运行中 · 不经过代理节点' : '全直连模式就绪 · 轻触开启',
+  }[seg.mode];
   $('vpnText').textContent = { off: '未连接', starting: '正在连接', on: '已连接', stopping: '正在断开' }[vpn];
-  const best = bestNode(), active = activeNode();
+  $('vpnSub').textContent = vpn === 'starting' ? '正在建立安全隧道…' : vpn === 'stopping' ? '正在释放隧道连接…' : modeSub;
+  const fastest = state.nodes.filter(n => typeof delays[n.id] === 'number').sort((x, y) => delays[x.id] - delays[y.id])[0];
+  const best = bestNode() ?? fastest, active = selected === 'auto' ? best : activeNode();
   $('currentName').textContent = selected === 'auto' ? (active ? `自动 · ${active.name}` : '自动') : active?.name ?? '';
+  $('currentProto').textContent = selected === 'auto' ? (active ? `自动择优 · ${active.type}` : '自动择优') : active?.type ?? '';
   const delay = active && active.id in delays ? delays[active.id] : undefined;
-  $('currentDelay').hidden = !on;
+  const busy = vpn === 'starting' || vpn === 'stopping';
+  $('currentDelay').hidden = busy;
   $('currentDelay').textContent = state.testing ? '测试中' : delay === undefined ? '测延迟' : delay === null ? '超时' : `${delay} ms`;
-  $('currentDelay').classList.toggle('bad', delay === null);
+  $('currentDelay').className = `delay ${state.testing ? '' : delayTier(delay)}`.trim();
   $('speed').hidden = !on;
 
   // 配置
   $('exitBtn').innerHTML = state.exiting ? '<span class="spin"></span>' : icon('public');
   $('delayBtn').innerHTML = state.testing ? '<span class="spin"></span>' : icon('bolt');
-  const busy = vpn === 'starting' || vpn === 'stopping';
   $('exitBtn').disabled = busy || state.exiting;
   $('delayBtn').disabled = $('currentDelay').disabled = busy || state.testing;
   const row = (id, name, detail, tested, edit) => `<div class="node ${id === selected ? 'on' : ''}">
     <button class="hit" data-act="select" data-id="${id}" aria-label="${esc(name)}" aria-pressed="${id === selected}"></button>
     <div class="text"><b class="ellipsis">${esc(name)}</b><small class="ellipsis">${detail}</small></div>
-    ${tested in delays ? `<strong class="${delays[tested] === null ? 'bad' : ''}">${delays[tested] === null ? '超时' : delays[tested] + ' ms'}</strong>` : ''}
+    ${tested in delays ? `<strong class="${delayTier(delays[tested])}">${delays[tested] === null ? '超时' : delays[tested] + ' ms'}</strong>` : ''}
     ${edit ? `<button class="icon-btn edit" data-act="edit" data-id="${id}" aria-label="编辑 ${esc(name)}">${icon('edit-outlined')}</button>` : ''}</div>`;
   const exit = n => n.id in exits ? ` · ${exits[n.id] ?? '<span class="bad">出口测试失败</span>'}` : '';
   const card = n => row(n.id, n.name, n.type + exit(n), n.id, !n.sub);
-  $('autoNode').innerHTML = row('auto', '自动', best ? esc(best.name) : '按延迟自动选择', best?.id, false);
+  const autoDetail = bestNode() ? esc(bestNode().name) : fastest ? `最快候选 · ${esc(fastest.name)}` : '按延迟自动选择';
+  $('autoNode').innerHTML = row('auto', '自动', autoDetail, best?.id, false);
   $('ownNodes').hidden = nodes.every(n => n.sub);
   $('ownNodes').innerHTML = nodes.filter(n => !n.sub).map(card).join('');
   $('subNodes').innerHTML = nodes.filter(n => n.sub).map(card).join('');
@@ -693,22 +724,25 @@ function renderFlows() {
 
 const size = bytes => { const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (bytes >= 1024 && i < 3) { bytes /= 1024; i++; } return `${i ? bytes.toFixed(1) : bytes} ${u[i]}`; };
 
-/* 曲线算法与 speed_card.dart 相同: 60 个点, 纵轴至少 32 KB/s */
+/* 曲线算法与 speed_card.dart 相同: 60 个点, 纵轴至少 32 KB/s, 含峰值提示与最新采样指示点 */
 function renderSpeed() {
-  const W = 379, H = 112, N = 60, base = H - 14, data = state.traffic, start = N - data.length, step = W / (N - 1);
+  const W = 367, H = 118, top = 20, N = 60, base = H - 14, data = state.traffic, start = N - data.length, step = W / (N - 1);
   const peak = Math.max(32 * 1024, ...data.flatMap(d => [d.up, d.down]));
+  const yOf = (key, i) => i < start ? base : base - (base - top) * data[i - start][key] / peak;
   const curve = key => {
-    const y = i => i < start ? base : base - (base - 2) * data[i - start][key] / peak;
-    let d = `M0 ${y(0)}`;
-    for (let i = 1; i < N - 1; i++) d += `Q${i * step} ${y(i)} ${(i + .5) * step} ${(y(i) + y(i + 1)) / 2}`;
-    return d + `L${W} ${y(N - 1)}`;
+    let d = `M0 ${yOf(key, 0)}`;
+    for (let i = 1; i < N - 1; i++) d += `Q${i * step} ${yOf(key, i)} ${(i + .5) * step} ${(yOf(key, i) + yOf(key, i + 1)) / 2}`;
+    return d + `L${W} ${yOf(key, N - 1)}`;
   };
   const speed = bytes => { const u = ['B/s', 'KB/s', 'MB/s']; let i = 0, v = bytes; while (v >= 1024 && i < 2) { v /= 1024; i++; } return `${i ? v.toFixed(1) : v} <small>${u[i]}</small>`; };
   const now = data.at(-1) ?? { up: 0, down: 0 };
   $('down').innerHTML = '↓ ' + speed(now.down); $('up').innerHTML = '↑ ' + speed(now.up);
   $('downTotal').textContent = '共 ' + size(state.total.down); $('upTotal').textContent = '共 ' + size(state.total.up);
+  $('peakLabel').textContent = data.length ? `峰值 ${size(peak)}/s` : '';
   $('downLine').setAttribute('d', curve('down')); $('upLine').setAttribute('d', curve('up'));
   $('area').setAttribute('d', curve('down') + `L${W} ${H}L0 ${H}Z`);
+  const lastY = yOf('down', N - 1);
+  ['downHalo', 'downRing', 'downDot'].forEach(id => { $(id).setAttribute('cx', W); $(id).setAttribute('cy', lastY); });
 }
 
 /* ---------- 操作 ---------- */

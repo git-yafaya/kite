@@ -18,20 +18,25 @@ class SlidingThumb extends StatelessWidget {
   final double inset;
 
   @override
-  Widget build(BuildContext context) => AnimatedAlign(
-    duration: motionDuration(context),
-    curve: Curves.easeOutCubic,
-    alignment: Alignment(index * 2 / (count - 1) - 1, 0),
-    child: FractionallySizedBox(
-      widthFactor: 1 / count,
-      heightFactor: 1,
-      child: Container(
-        margin: EdgeInsets.all(inset),
-        decoration: ShapeDecoration(
-          color: Theme.of(context).colorScheme.primaryContainer,
-          shape: const StadiumBorder(),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AnimatedAlign(
+      duration: motionDuration(context),
+      curve: motionCurve,
+      alignment: Alignment(index * 2 / (count - 1) - 1, 0),
+      child: FractionallySizedBox(
+        widthFactor: 1 / count,
+        heightFactor: 1,
+        child: Container(
+          margin: EdgeInsets.all(inset),
+          decoration: ShapeDecoration(
+            color: colors.primaryContainer,
+            shape: StadiumBorder(
+              side: BorderSide(color: colors.primary.withValues(alpha: 0.18)),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

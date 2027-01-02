@@ -1,4 +1,4 @@
-// 网速卡片: 上方是当前上下行和这次连接的总量, 下方是最近一分钟的曲线.
+// 网速卡片: 上方是当前上下行和这次连接的总量, 下方是带参考网格、峰值刻度与最新采样点的实时曲线.
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -91,17 +91,24 @@ class SpeedCard extends StatelessWidget {
               ],
             ),
           ),
-          SizedBox(
-            height: 112,
-            width: double.infinity,
-            child: CustomPaint(
-              painter: _SpeedPainter(
-                history: history,
-                down: colors.primary,
-                up: mixOklab(
-                  colors.surfaceContainer,
-                  colors.onSurfaceVariant,
-                  0.6,
+          RepaintBoundary(
+            child: SizedBox(
+              height: 118,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _SpeedPainter(
+                  history: history,
+                  down: colors.primary,
+                  up: mixOklab(
+                    colors.surfaceContainer,
+                    colors.onSurfaceVariant,
+                    0.62,
+                  ),
+                  grid: colors.onSurface.withValues(
+                    alpha: colors.brightness == Brightness.dark ? 0.09 : 0.07,
+                  ),
+                  labelColor: colors.onSurfaceVariant,
+                  cardColor: colors.surfaceContainer,
                 ),
               ),
             ),
@@ -117,55 +124,97 @@ class _SpeedPainter extends CustomPainter {
     required this.history,
     required this.down,
     required this.up,
+    required this.grid,
+    required this.labelColor,
+    required this.cardColor,
   });
 
   /// 纵轴至少到 32 KB/s, 免得几十字节的心跳包画成满格.
   static const _minPeak = 32 * 1024;
+  static const _topPad = 20.0;
   static const _baseline = 14.0;
+  static const _endInset = 12.0;
 
   final List<Traffic> history;
   final Color down;
   final Color up;
+  final Color grid;
+  final Color labelColor;
+  final Color cardColor;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final bottom = size.height - _baseline;
+    final mid = (_topPad + bottom) / 2;
+    final chartWidth = max(1.0, size.width - _endInset);
+
+    // 水平参考虚线与基线: 尚未采样时也呈现干净的仪表标尺感.
+    final gridPaint = Paint()
+      ..color = grid
+      ..strokeWidth = 1;
+    _drawDashedHorizontal(canvas, _topPad, size.width, gridPaint);
+    _drawDashedHorizontal(canvas, mid, size.width, gridPaint);
+    canvas.drawLine(Offset(0, bottom), Offset(size.width, bottom), gridPaint);
+
     // 刚连上还没有数据.
     if (history.isEmpty) return;
     final peak = history.fold(
       _minPeak,
       (peak, item) => max(peak, max(item.up, item.down)),
     );
-    final step = size.width / (trafficHistoryLength - 1);
-    final bottom = size.height - _baseline;
 
-    // 最新的点贴着右边, 左边没有数据的部分画成零.
+    // 右上角动态峰值刻度提示, 直接绘于画布以锁定量级且不受大字号挤压.
+    final peakText = TextPainter(
+      text: TextSpan(
+        text: '峰值 ${formatSpeed(peak)}',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w500,
+          color: labelColor,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: size.width - 32);
+    peakText.paint(canvas, Offset(size.width - 16 - peakText.width, 3));
+
+    final step = chartWidth / (trafficHistoryLength - 1);
+    final start = trafficHistoryLength - history.length;
+    double yOf(int index, int Function(Traffic) read) => index < start
+        ? bottom
+        : bottom - (bottom - _topPad) * read(history[index - start]) / peak;
+
+    // 最新的点落在右侧留白前, 左边没有数据的部分画成零.
     Path curve(int Function(Traffic) read) {
-      final start = trafficHistoryLength - history.length;
-      double y(int index) => index < start
-          ? bottom
-          : bottom - (bottom - 2) * read(history[index - start]) / peak;
-      // 以相邻两点的中点为端点, 数据点为控制点, 曲线不会出现台阶.
-      final path = Path()..moveTo(0, y(0));
+      // 以相邻两点的中点为端点, 数据点为控制点, 曲线平滑无折角.
+      final path = Path()..moveTo(0, yOf(0, read));
       for (var i = 1; i < trafficHistoryLength - 1; i++) {
         path.quadraticBezierTo(
           i * step,
-          y(i),
+          yOf(i, read),
           (i + 0.5) * step,
-          (y(i) + y(i + 1)) / 2,
+          (yOf(i, read) + yOf(i + 1, read)) / 2,
         );
       }
-      return path..lineTo(size.width, y(trafficHistoryLength - 1));
+      return path..lineTo(chartWidth, yOf(trafficHistoryLength - 1, read));
     }
 
     final downCurve = curve((item) => item.down);
     final area = Path.from(downCurve)
-      ..lineTo(size.width, size.height)
+      ..lineTo(chartWidth, size.height)
       ..lineTo(0, size.height)
       ..close();
     Paint line(Color color, double width) => Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = width;
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final latestSpot = Offset(
+      chartWidth,
+      yOf(trafficHistoryLength - 1, (item) => item.down),
+    );
     canvas
       ..drawPath(
         area,
@@ -174,16 +223,44 @@ class _SpeedPainter extends CustomPainter {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              down.withValues(alpha: 0.24),
-              down.withValues(alpha: 0.02),
+              down.withValues(alpha: 0.22),
+              down.withValues(alpha: 0.01),
             ],
-          ).createShader(Offset.zero & size),
+          ).createShader(Rect.fromLTWH(0, _topPad, chartWidth, size.height)),
       )
       ..drawPath(curve((item) => item.up), line(up, 1.5))
-      ..drawPath(downCurve, line(down, 2));
+      ..drawPath(downCurve, line(down, 2.2))
+      // 最新采样点的柔和光晕 + 描边实心指示圆点.
+      ..drawCircle(
+        latestSpot,
+        6.5,
+        Paint()..color = down.withValues(alpha: 0.20),
+      )
+      ..drawCircle(latestSpot, 4.0, Paint()..color = cardColor)
+      ..drawCircle(latestSpot, 2.8, Paint()..color = down);
+  }
+
+  void _drawDashedHorizontal(
+    Canvas canvas,
+    double y,
+    double width,
+    Paint paint,
+  ) {
+    const dash = 4.0;
+    const gap = 4.0;
+    for (var x = 16.0; x < width - 16; x += dash + gap) {
+      canvas.drawLine(
+        Offset(x, y),
+        Offset(min(x + dash, width - 16), y),
+        paint,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_SpeedPainter old) =>
-      old.history != history || old.down != down || old.up != up;
+      old.history != history ||
+      old.down != down ||
+      old.up != up ||
+      old.grid != grid;
 }

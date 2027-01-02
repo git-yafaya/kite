@@ -12,15 +12,23 @@ double _contrast(Color a, Color b) {
 
 void main() {
   for (final (name, theme) in [('浅色', lightTheme), ('深色', darkTheme)]) {
-    test('$name主题文字对比度达到 4.5, 各层底色能分开', () {
+    test('$name主题文字与三阶延迟语义色对比度达到 4.5, 各层底色能分开', () {
       final c = theme.colorScheme;
+      final ext = theme.extension<KiteColors>()!;
       for (final layer in [
         c.surface,
         c.surfaceContainer,
         c.surfaceContainerHigh,
         c.primaryContainer,
       ]) {
-        for (final text in [c.onSurface, c.onSurfaceVariant, c.error]) {
+        for (final text in [
+          c.onSurface,
+          c.onSurfaceVariant,
+          c.error,
+          ext.delayFast,
+          ext.delayMedium,
+          ext.delaySlow,
+        ]) {
           expect(_contrast(text, layer), greaterThanOrEqualTo(4.5));
         }
       }
@@ -39,6 +47,54 @@ void main() {
       );
     });
   }
+
+  testWidgets('三阶语义延迟配色: 极速碧色、一般琥珀、慢速与超时朱砂红', (tester) async {
+    for (final theme in [lightTheme, darkTheme]) {
+      late BuildContext captured;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          theme: theme,
+          home: Builder(
+            builder: (context) {
+              captured = context;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      final ext = theme.extension<KiteColors>()!;
+      expect(resolveDelayColor(captured, tested: false, delay: null), isNull);
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 20),
+        ext.delayFast,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 149),
+        ext.delayFast,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 150),
+        ext.delayMedium,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 350),
+        ext.delayMedium,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 351),
+        ext.delaySlow,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: 2000),
+        ext.delaySlow,
+      );
+      expect(
+        resolveDelayColor(captured, tested: true, delay: null),
+        ext.delaySlow,
+      );
+    }
+  });
 
   test('启动画面的底色和页面一致', () {
     for (final (dir, theme) in [

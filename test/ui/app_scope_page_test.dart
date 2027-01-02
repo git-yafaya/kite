@@ -75,6 +75,7 @@ void main() {
     await tester.tap(find.text('分应用代理'));
     await tester.pumpAndSettle();
     expect(find.text('系统应用'), findsOneWidget);
+    expect(find.text('已选 2 个'), findsOneWidget);
     // 已选的排在最前.
     expect(
       tester.getTopLeft(find.text('聊天')).dy,
@@ -86,6 +87,7 @@ void main() {
     expect(find.text('聊天'), findsNothing);
     await tester.tap(find.text('商店'));
     await tester.pumpAndSettle();
+    expect(find.text('已选 3 个'), findsOneWidget);
     expect(state.scopedApps, isNot(contains('android.store')));
 
     await tester.pageBack();

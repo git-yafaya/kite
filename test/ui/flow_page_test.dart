@@ -68,4 +68,66 @@ void main() {
     expect(rules(), [('b.example', false)]);
     expect(find.text('规则已删除'), findsOneWidget);
   });
+
+  testWidgets('支持「最新 / 流量」排序切换, 快速定位流量大户域名', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('kite/vpn'),
+      (_) async => null,
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/status'),
+      MockStreamHandler.inline(onListen: (_, sink) => sink.success('started')),
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('kite/vpn/flows'),
+      MockStreamHandler.inline(
+        onListen: (_, sink) => sink.success([
+          {
+            'site': 'small.example',
+            'outbound': 'n1',
+            'rule': 'final',
+            'bytes': 512,
+          },
+          {
+            'site': 'heavy.example',
+            'outbound': 'n1',
+            'rule': 'final',
+            'bytes': 8 * 1024 * 1024,
+          },
+          {
+            'site': 'medium.example',
+            'outbound': 'direct',
+            'rule': 'rule_set=[geosite-cn]',
+            'bytes': 64 * 1024,
+          },
+        ]),
+      ),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final state = await AppState.load();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: darkTheme,
+        home: FlowPage(state: state),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    double yOf(String site) => tester.getTopLeft(find.text(site)).dy;
+    // 默认按最新顺序 (后进入的 medium.example 排在最上方).
+    expect(yOf('medium.example'), lessThan(yOf('heavy.example')));
+
+    // 切换到按「流量」降序: 8.0 MB > 64.0 KB > 512 B.
+    await tester.tap(find.text('流量'));
+    await tester.pumpAndSettle();
+    expect(yOf('heavy.example'), lessThan(yOf('medium.example')));
+    expect(yOf('medium.example'), lessThan(yOf('small.example')));
+
+    // 切回「最新」恢复原顺序.
+    await tester.tap(find.text('最新'));
+    await tester.pumpAndSettle();
+    expect(yOf('medium.example'), lessThan(yOf('heavy.example')));
+  });
 }

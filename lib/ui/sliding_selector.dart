@@ -1,7 +1,9 @@
-// 分段选择: 选中背景在选项之间滑动.
+// 分段选择: 选中背景在选项之间丝滑滑动, 切换时带轻微刻度触感.
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sliding_thumb.dart';
+import 'theme.dart';
 
 class SlidingSelector<T> extends StatelessWidget {
   const SlidingSelector({
@@ -32,6 +34,9 @@ class SlidingSelector<T> extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? colors.surface,
         borderRadius: BorderRadius.circular(_height / 2),
+        border: color != null
+            ? Border.all(color: context.kiteColors.cardBorder)
+            : null,
       ),
       child: Stack(
         children: [
@@ -44,10 +49,15 @@ class SlidingSelector<T> extends StatelessWidget {
                     selected: key == value,
                     child: InkWell(
                       borderRadius: BorderRadius.circular(_height / 2 - _inset),
-                      onTap: () => onChanged(key),
+                      onTap: () {
+                        if (key != value) HapticFeedback.selectionClick();
+                        onChanged(key);
+                      },
                       child: Center(
                         child: Text(
                           label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: key == value

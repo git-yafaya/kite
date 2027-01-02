@@ -21,6 +21,7 @@ class RulePage extends StatelessWidget {
           title: title,
           result: direct ? '直连' : '代理',
           resultColor: direct ? muted : null,
+          resultPill: true,
           onTap: onTap,
         );
     return Scaffold(
