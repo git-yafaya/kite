@@ -37,6 +37,19 @@ const _geositeCn = 'geosite-cn';
 const _geoipCn = 'geoip-cn';
 const _geositeAds = 'geosite-category-ads-all';
 
+/// DoH 闲置连接失效时要等请求超时才会重置连接池，缩短默认 10s 超时，同时留足本地系统 DNS 的 4×0.5s 重试窗口。
+const _dnsTimeout = '5s';
+const _dnsCacheCapacity = 4096;
+const _dnsOptimisticTimeout = '1d';
+
+/// 本地虚拟网卡首包通常数毫秒内到达；缩短默认 300ms 超时，减少服务端先发数据协议的首包等待。
+const _sniffTimeout = '100ms';
+
+/// 自动选路：默认容差 50ms 会忽略快 25~45ms 的优质节点，调至 20ms 兼顾灵敏度与无线抗抖动。
+const _autoTestInterval = '2m';
+const _autoTestToleranceMs = 20;
+const _autoTestIdleTimeout = '20m';
+
 /// [nodes] 不能为空. [selected] 是节点 id 或 [autoTag]. [scopedApps] 是 [appScope] 针对的包名.
 Map<String, dynamic> buildConfig({
   required List<Node> nodes,
@@ -74,7 +87,7 @@ Map<String, dynamic> buildConfig({
           'detour': proxyTag,
         },
         // 交给系统解析, 丢包会很快重发. 内核自己查的话, UDP 丢一个包或 HTTPS 长连接失效,
-        // 都要等 10 秒, 期间同一域名的重试也一起等.
+        // 都要等超时, 期间同一域名的重试也一起等.
         {'type': 'local', 'tag': _localDns},
         _nodeDnsServer,
       ],
@@ -103,9 +116,12 @@ Map<String, dynamic> buildConfig({
       'final': _remoteDns,
       // tun 会先在本地接受连接, 服务器没有 IPv6 出口时应用无法自动退回 IPv4.
       'strategy': 'ipv4_only',
-      // 让 [_directBeforeSniff] 在识别域名之前就知道连接是去哪个网址.
-      if (sites.any((rule) => !rule.direct && !isIp(rule.site)))
-        'reverse_mapping': true,
+      'timeout': _dnsTimeout,
+      'cache_capacity': _dnsCacheCapacity,
+      // 记录过期后先立即返回旧结果并在后台刷新, 消除短 TTL 域名的重复解析等待.
+      'optimistic': {'enabled': true, 'timeout': _dnsOptimisticTimeout},
+      // 让 [_directBeforeSniff] 在嗅探前按刚解析的域名直接分流, 也补齐无 SNI 连接的域名.
+      'reverse_mapping': true,
     },
     'inbounds': [
       {
@@ -134,7 +150,14 @@ Map<String, dynamic> buildConfig({
         'default': selected,
         'interrupt_exist_connections': true,
       },
-      {'type': 'urltest', 'tag': autoTag, 'outbounds': nodeTags},
+      {
+        'type': 'urltest',
+        'tag': autoTag,
+        'outbounds': nodeTags,
+        'interval': _autoTestInterval,
+        'tolerance': _autoTestToleranceMs,
+        'idle_timeout': _autoTestIdleTimeout,
+      },
       ..._nodeOutbounds(nodes),
       {'type': 'direct', 'tag': directTag},
     ],
@@ -144,11 +167,8 @@ Map<String, dynamic> buildConfig({
         if (ipv6Sites.isNotEmpty) _rejectPublicIPv6(ipv6Sites),
         {'port': 53, 'action': 'hijack-dns'},
         {'clash_mode': directMode, 'outbound': directTag},
-        _directBeforeSniff(ruleMode, [
-          for (final rule in sites)
-            if (!rule.direct) rule.site,
-        ]),
-        {'action': 'sniff'},
+        _directBeforeSniff(ruleMode, sites, blockAds: blockAds),
+        {'action': 'sniff', 'timeout': _sniffTimeout},
         {'protocol': 'dns', 'action': 'hijack-dns'},
         for (final rule in sites)
           {
@@ -178,7 +198,8 @@ Map<String, dynamic> buildConfig({
       'default_domain_resolver': _nodeDns,
     },
     'experimental': {
-      'cache_file': {'enabled': true},
+      // 持久化完整 DNS 缓存（替代 1.14 已废弃的 store_rdrc）, 重连或重载后零等待复用解析结果.
+      'cache_file': {'enabled': true, 'store_dns': true},
       'clash_api': {
         'external_controller': clashAddress,
         'secret': clashSecret,
@@ -188,25 +209,56 @@ Map<String, dynamic> buildConfig({
   };
 }
 
-/// 国内和局域网地址在 sniff 之前就直连. sniff 要先替服务器接受连接才能读到数据, 连不通的服务器也会显示已连上,
-/// 同时连几台服务器再挑最快的应用会挑错, 然后一直等. [proxied] 是用户指定走代理的网址, 照旧处理.
-Map<String, dynamic> _directBeforeSniff(String ruleMode, List<String> proxied) {
-  final addresses = [
-    for (final site in proxied)
-      if (isIp(site)) '$site/${isIpv6(site) ? 128 : 32}',
+/// 国内、局域网及用户指定直连的目标在 sniff 之前就直连. sniff 要先替服务器接受连接才能读到数据,
+/// 连不通的服务器也会显示已连上, 同时连几台服务器再挑最快的应用会挑错, 然后一直等. 配合 reverse_mapping
+/// 让国内域名与直连域名（含海外 Anycast / 双线 CDN）也提前直连, 指定走代理或需拦截广告的目标照旧处理.
+Map<String, dynamic> _directBeforeSniff(
+  String ruleMode,
+  List<SiteRule> sites, {
+  required bool blockAds,
+}) {
+  final directAddresses = [
+    for (final rule in sites)
+      if (rule.direct && isIp(rule.site))
+        '${rule.site}/${isIpv6(rule.site) ? 128 : 32}',
   ];
-  final domains = [
-    for (final site in proxied)
-      if (!isIp(site)) site,
+  final directDomains = [
+    for (final rule in sites)
+      if (rule.direct && !isIp(rule.site)) rule.site,
+  ];
+  final proxiedAddresses = [
+    for (final rule in sites)
+      if (!rule.direct && isIp(rule.site))
+        '${rule.site}/${isIpv6(rule.site) ? 128 : 32}',
+  ];
+  final proxiedDomains = [
+    for (final rule in sites)
+      if (!rule.direct && !isIp(rule.site)) rule.site,
   ];
   return {
     'type': 'logical',
     'mode': 'and',
     'rules': [
       {'clash_mode': ruleMode},
-      {'rule_set': _geoipCn, 'ip_is_private': true},
-      if (addresses.isNotEmpty) {'ip_cidr': addresses, 'invert': true},
-      if (domains.isNotEmpty) {'domain_suffix': domains, 'invert': true},
+      {
+        'type': 'logical',
+        'mode': 'or',
+        'rules': [
+          {
+            'rule_set': [_geositeCn, _geoipCn],
+          },
+          {
+            'ip_is_private': true,
+            if (directAddresses.isNotEmpty) 'ip_cidr': directAddresses,
+            if (directDomains.isNotEmpty) 'domain_suffix': directDomains,
+          },
+        ],
+      },
+      if (blockAds) {'rule_set': _geositeAds, 'invert': true},
+      if (proxiedAddresses.isNotEmpty)
+        {'ip_cidr': proxiedAddresses, 'invert': true},
+      if (proxiedDomains.isNotEmpty)
+        {'domain_suffix': proxiedDomains, 'invert': true},
     ],
     'outbound': directTag,
   };
@@ -249,6 +301,7 @@ Map<String, dynamic> buildTestConfig({
   'dns': {
     'servers': [_nodeDnsServer],
     'strategy': 'ipv4_only',
+    'timeout': _dnsTimeout,
   },
   'inbounds': [_exitProxy(nodes, clashSecret)],
   'outbounds': _nodeOutbounds(nodes),

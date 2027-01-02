@@ -21,7 +21,15 @@ void main() {
     expect(ids.toSet().length, 2);
     expect(outbounds[proxyTag]['outbounds'], [autoTag, ...ids]);
     expect(outbounds[proxyTag]['default'], ids.last);
-    expect(outbounds[autoTag]['outbounds'], ids);
+    expect(outbounds[proxyTag]['interrupt_exist_connections'], isTrue);
+    expect(outbounds[autoTag], {
+      'type': 'urltest',
+      'tag': autoTag,
+      'outbounds': ids,
+      'interval': '2m',
+      'tolerance': 20,
+      'idle_timeout': '20m',
+    });
     expect(outbounds[ids.first]['server'], 'x.com');
     expect(config['experimental']['clash_api'], {
       'external_controller': '127.0.0.1:9797',
@@ -149,19 +157,25 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
-  test('国内和局域网地址在识别域名之前直连, 指定走代理的网址除外', () {
-    Map<String, dynamic> config(List<SiteRule> sites) => buildConfig(
+  test('国内、局域网及指定直连目标在嗅探前直连, 代理规则和广告拦截优先', () {
+    Map<String, dynamic> config(
+      List<SiteRule> sites, {
+      bool blockAds = false,
+    }) => buildConfig(
       nodes: parseNodes('hy2://a@x.com'),
       selected: autoTag,
       mode: RouteMode.rule,
       clashAddress: '127.0.0.1:9797',
       clashSecret: 'secret',
       siteRules: sites,
+      blockAds: blockAds,
     );
     Map<String, dynamic> early(Map<String, dynamic> config) {
       final rules = config['route']['rules'] as List;
       final index = rules.indexWhere((r) => r['type'] == 'logical');
-      expect(index, lessThan(rules.indexWhere((r) => r['action'] == 'sniff')));
+      final sniffIndex = rules.indexWhere((r) => r['action'] == 'sniff');
+      expect(index, lessThan(sniffIndex));
+      expect(rules[sniffIndex], {'action': 'sniff', 'timeout': '100ms'});
       expect(
         rules.indexWhere((r) => r['port'] == 53),
         lessThan(index),
@@ -170,23 +184,40 @@ void main() {
       return rules[index];
     }
 
-    final plain = config(const [SiteRule(site: 'a.com', direct: true)]);
+    final plain = config(const [
+      SiteRule(site: 'a.com', direct: true),
+      SiteRule(site: '8.8.4.4', direct: true),
+    ]);
     expect(early(plain), {
       'type': 'logical',
       'mode': 'and',
       'rules': [
         {'clash_mode': 'Rule'},
-        {'rule_set': 'geoip-cn', 'ip_is_private': true},
+        {
+          'type': 'logical',
+          'mode': 'or',
+          'rules': [
+            {
+              'rule_set': ['geosite-cn', 'geoip-cn'],
+            },
+            {
+              'ip_is_private': true,
+              'ip_cidr': ['8.8.4.4/32'],
+              'domain_suffix': ['a.com'],
+            },
+          ],
+        },
       ],
       'outbound': directTag,
     });
-    expect(plain['dns'].containsKey('reverse_mapping'), isFalse);
+    expect(plain['dns']['reverse_mapping'], isTrue);
 
     final proxied = config(const [
       SiteRule(site: 'a.cn', direct: false),
       SiteRule(site: '1.2.3.4', direct: false),
-    ]);
+    ], blockAds: true);
     expect((early(proxied)['rules'] as List).skip(2), [
+      {'rule_set': 'geosite-category-ads-all', 'invert': true},
       {
         'ip_cidr': ['1.2.3.4/32'],
         'invert': true,
@@ -197,6 +228,26 @@ void main() {
       },
     ]);
     expect(proxied['dns']['reverse_mapping'], isTrue);
+  });
+
+  test('DNS 开启持久化缓存、乐观缓存与合理超时, 不使用 1.14 已废弃字段', () {
+    final config = buildConfig(
+      nodes: parseNodes('hy2://a@x.com'),
+      selected: autoTag,
+      mode: RouteMode.rule,
+      clashAddress: '127.0.0.1:9797',
+      clashSecret: 'secret',
+    );
+    final dns = config['dns'] as Map<String, dynamic>;
+    final cacheFile =
+        config['experimental']['cache_file'] as Map<String, dynamic>;
+    expect(dns['timeout'], '5s');
+    expect(dns['cache_capacity'], 4096);
+    expect(dns['optimistic'], {'enabled': true, 'timeout': '1d'});
+    expect(dns['reverse_mapping'], isTrue);
+    expect(dns.containsKey('independent_cache'), isFalse);
+    expect(cacheFile, {'enabled': true, 'store_dns': true});
+    expect(cacheFile.containsKey('store_rdrc'), isFalse);
   });
 
   test('国内域名交给系统解析, 节点自己的域名仍用加密查询', () {
@@ -383,11 +434,13 @@ void main() {
       clashSecret: 's',
     );
     final ids = [for (final node in nodes) node.id];
+    expect(config['dns']['timeout'], '5s');
     expect([for (final item in config['inbounds']) item['type']], ['mixed']);
     expect([for (final out in config['outbounds']) out['tag']], ids);
     expect(config['route'].containsKey('rule_set'), isFalse);
     expect([
       for (final rule in config['route']['rules']) rule['outbound'],
     ], ids);
+    expect(config['experimental'].containsKey('cache_file'), isFalse);
   });
 }
