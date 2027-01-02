@@ -1474,7 +1474,7 @@ void main() {
       call,
     ) async {
       if (call.method == 'versions') {
-        return {'app': '0.6.4', 'core': '1.14.12'};
+        return {'app': '0.7.0', 'core': '1.14.12'};
       }
       return null;
     });
