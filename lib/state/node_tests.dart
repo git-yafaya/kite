@@ -14,12 +14,22 @@ import '../core/vpn_channel.dart';
 typedef TestConfig = ({List<Node> nodes, bool connected});
 
 class NodeTests {
-  NodeTests(this._api, this._vpn, this._changed, this._prepare);
+  NodeTests(
+    this._api,
+    this._vpn,
+    this._changed,
+    this._prepare, {
+    this.maxConcurrency = defaultMaxConcurrency,
+  }) : assert(maxConcurrency > 0);
+
+  /// 限制同时握手与探测的节点数，避免几十个节点瞬时并发导致蜂窝信道拥塞和延迟虚高。
+  static const defaultMaxConcurrency = 10;
 
   final ClashApi _api;
   final VpnChannel _vpn;
   final void Function() _changed;
   final Future<TestConfig> Function() _prepare;
+  final int maxConcurrency;
 
   final delays = <String, int?>{};
   final exits = <String, ExitIp?>{};
@@ -93,14 +103,27 @@ class NodeTests {
         await session.ready;
         if (revision != _revision) return;
       }
-      await Future.wait(
-        nodes.map((node) async {
-          final value = await probe(node.id);
-          if (revision != _revision) return;
-          results[node.id] = value;
-          _changed();
-        }),
-      );
+      var next = 0;
+      var aborted = false;
+      Future<void> worker() async {
+        while (!aborted && revision == _revision && next < nodes.length) {
+          final node = nodes[next++];
+          try {
+            final value = await probe(node.id);
+            if (revision != _revision) return;
+            results[node.id] = value;
+            _changed();
+          } catch (_) {
+            aborted = true;
+            rethrow;
+          }
+        }
+      }
+
+      final workers = nodes.length < maxConcurrency
+          ? nodes.length
+          : maxConcurrency;
+      await Future.wait([for (var i = 0; i < workers; i++) worker()]);
     } on IOException {
       // VPN 启停会打断进行中的本机请求。只忽略已被新配置取代的结果。
       if (revision == _revision) rethrow;

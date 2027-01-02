@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -90,5 +91,29 @@ void main() {
         ),
       );
     }
+  });
+
+  test('订阅响应超时时立即中止底层连接并抛出超时提示', () async {
+    final disconnected = Completer<void>();
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((socket) {
+      socket.listen(
+        (_) {},
+        onDone: () {
+          if (!disconnected.isCompleted) disconnected.complete();
+        },
+      );
+    });
+    await expectLater(
+      fetchSubscription(
+        Uri.parse('http://127.0.0.1:${server.port}/sub'),
+        timeout: const Duration(milliseconds: 60),
+      ),
+      throwsA(
+        isA<SubscriptionException>().having((e) => e.message, '超时文案', '连接超时'),
+      ),
+    );
+    await disconnected.future.timeout(const Duration(seconds: 1));
   });
 }

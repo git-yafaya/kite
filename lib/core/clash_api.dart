@@ -9,29 +9,55 @@ enum LogLevel { info, warn, error }
 typedef LogEntry = ({LogLevel level, String message});
 
 class ClashApi {
-  ClashApi({required this.address, required this.secret});
+  ClashApi({
+    required this.address,
+    required this.secret,
+    Duration delayTimeout = _defaultDelayTimeout,
+    Duration delayGrace = _defaultDelayGrace,
+  }) : _delayTimeout = delayTimeout,
+       _delayGuardTimeout = delayTimeout + delayGrace;
 
   /// 形如 127.0.0.1:9797.
   final String address;
   final String secret;
+  final Duration _delayTimeout;
+  final Duration _delayGuardTimeout;
 
-  static const _delayTimeout = Duration(seconds: 5);
+  static const _connectTimeout = Duration(seconds: 2);
+  static const _idleTimeout = Duration(seconds: 15);
+  static const _defaultDelayTimeout = Duration(seconds: 5);
+  static const _defaultDelayGrace = Duration(seconds: 1);
 
-  final _client = HttpClient();
+  /// 远高于并发测速上限，给日志长连接、切节点和切模式留足免排队通道。
+  static const maxConnectionsPerHost = 64;
+
+  HttpClient? _client;
+
+  HttpClient _ensureClient() => _client ??= HttpClient()
+    ..maxConnectionsPerHost = maxConnectionsPerHost
+    ..connectionTimeout = _connectTimeout
+    ..idleTimeout = _idleTimeout;
 
   Future<void> setMode(String mode) =>
       _request('PATCH', '/configs', body: {'mode': mode});
 
-  Future<void> select(String group, String tag) =>
-      _request('PUT', '/proxies/$group', body: {'name': tag});
+  Future<void> select(String group, String tag) => _request(
+    'PUT',
+    '/proxies/${Uri.encodeComponent(group)}',
+    body: {'name': tag},
+  );
 
   /// 延迟毫秒数, 超时或连不上返回 null.
   Future<int?> delay(String tag) async {
     try {
       final json = await _requestJson(
-        '/proxies/$tag/delay?timeout=${_delayTimeout.inMilliseconds}',
+        '/proxies/${Uri.encodeComponent(tag)}/delay'
+        '?timeout=${_delayTimeout.inMilliseconds}',
+        timeout: _delayGuardTimeout,
       );
       return json['delay'] as int;
+    } on TimeoutException {
+      return null;
     } on ClashApiException catch (error) {
       if (error.statusCode == HttpStatus.gatewayTimeout ||
           error.statusCode == HttpStatus.serviceUnavailable) {
@@ -53,7 +79,7 @@ class ClashApi {
     ),
   );
 
-  void close() => _client.close(force: true);
+  void close() => _client?.close(force: true);
 
   /// 等首条日志时内核可能还没发响应头。取消要能中止请求，也要能取消已开始的响应流。
   Stream<Map<String, dynamic>> _jsonLines(String path) async* {
@@ -86,24 +112,51 @@ class ClashApi {
         },
       );
 
-  Future<Map<String, dynamic>> _requestJson(String path) async =>
-      jsonDecode(await _request('GET', path)) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> _requestJson(
+    String path, {
+    Duration? timeout,
+  }) async =>
+      jsonDecode(await _request('GET', path, timeout: timeout))
+          as Map<String, dynamic>;
 
   Future<String> _request(
     String method,
     String path, {
     Map<String, dynamic>? body,
+    Duration? timeout,
   }) async {
-    final request = await _open(method, path);
-    if (body != null) {
-      request.headers.contentType = ContentType.json;
-      request.write(jsonEncode(body));
+    final opening = _open(method, path);
+    final request = await (timeout == null
+        ? opening
+        : opening.timeout(timeout));
+    HttpClientResponse? response;
+    final guard = timeout == null
+        ? null
+        : Timer(timeout, () {
+            request.abort(TimeoutException(null, timeout));
+            response?.detachSocket().then(
+              (socket) => socket.destroy(),
+              onError: (_) {},
+            );
+          });
+    try {
+      if (body != null) {
+        final encoded = utf8.encode(jsonEncode(body));
+        request.headers.contentType = ContentType.json;
+        request.contentLength = encoded.length;
+        request.add(encoded);
+      }
+      final sent = _send(request, path);
+      response = await (timeout == null ? sent : sent.timeout(timeout));
+      final decoded = utf8.decodeStream(response);
+      return await (timeout == null ? decoded : decoded.timeout(timeout));
+    } finally {
+      guard?.cancel();
     }
-    return utf8.decodeStream(await _send(request, path));
   }
 
   Future<HttpClientRequest> _open(String method, String path) async {
-    final request = await _client.openUrl(
+    final request = await _ensureClient().openUrl(
       method,
       Uri.parse('http://$address$path'),
     );

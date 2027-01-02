@@ -10,6 +10,9 @@ const _repo = 'git-yafaya/kite';
 final _latest = Uri.https('api.github.com', '/repos/$_repo/releases/latest');
 
 const _sha256 = 'sha256:';
+const _checkConnectTimeout = Duration(seconds: 8);
+const _checkTimeout = Duration(seconds: 12);
+const _apkConnectTimeout = Duration(seconds: 10);
 const _idleTimeout = Duration(seconds: 30);
 
 /// [size] 和 [digest] 是安装包的字节数和 SHA-256, [notice] 是更新公告 (Markdown).
@@ -63,8 +66,7 @@ Future<({String body, AppRelease? release})> checkRelease(
 ) async {
   final client = HttpClient()..userAgent = 'Kite/$installed';
   try {
-    final body = await _fetchLatest(client)
-        .timeout(const Duration(seconds: 12));
+    final body = await _fetchLatest(client).timeout(_checkTimeout);
     return (body: body, release: parseRelease(body, installed));
   } on TimeoutException {
     throw const UpdateException('检查超时，请稍后再试');
@@ -81,8 +83,10 @@ Future<({String body, AppRelease? release})> checkRelease(
 /// 这里只核对内容完整, 是否可信由系统安装时核对签名.
 Future<File> downloadRelease(
   AppRelease release,
-  void Function(int percent) onProgress,
-) async {
+  void Function(int percent) onProgress, {
+  Duration connectTimeout = _apkConnectTimeout,
+  Duration idleTimeout = _idleTimeout,
+}) async {
   // 安卓上是 code_cache 目录，升级后系统会清空，不用自己删旧包。
   final file = File('${Directory.systemTemp.path}/kite-${release.version}.apk');
   final saved = file.existsSync() ? file.lengthSync() : 0;
@@ -92,6 +96,8 @@ Future<File> downloadRelease(
       file,
       saved < release.size ? saved : 0,
       onProgress,
+      connectTimeout: connectTimeout,
+      idleTimeout: idleTimeout,
     );
   }
   final digest = await sha256.bind(file.openRead()).first;
@@ -106,29 +112,43 @@ Future<void> _fetchApk(
   AppRelease release,
   File file,
   int offset,
-  void Function(int percent) onProgress,
-) async {
+  void Function(int percent) onProgress, {
+  required Duration connectTimeout,
+  required Duration idleTimeout,
+}) async {
   final client = HttpClient()..userAgent = 'Kite';
   try {
-    final request = await client.getUrl(release.apk).timeout(_idleTimeout);
+    final request = await client.getUrl(release.apk).timeout(connectTimeout);
     if (offset > 0) {
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
     }
-    final response = await request.close().timeout(_idleTimeout);
+    final response = await request.close().timeout(idleTimeout);
     // 服务器不支持续传时返回 200 和完整内容，要从头写。
     final resumed = response.statusCode == HttpStatus.partialContent;
     if (!resumed && response.statusCode != HttpStatus.ok) {
       throw UpdateException('下载失败（HTTP ${response.statusCode}）');
     }
     var received = resumed ? offset : 0;
-    await response
-        .timeout(_idleTimeout)
-        .map((chunk) {
+    var lastPercent = -1;
+    // Stream.pipe 在上游报错时不会关闭 sink，显式收尾保证断流后刷盘且不漏文件句柄。
+    final sink = file.openWrite(
+      mode: resumed ? FileMode.append : FileMode.write,
+    );
+    try {
+      await sink.addStream(
+        response.timeout(idleTimeout).map((chunk) {
           received += chunk.length;
-          onProgress(received * 100 ~/ release.size);
+          final percent = received * 100 ~/ release.size;
+          if (percent != lastPercent) {
+            lastPercent = percent;
+            onProgress(percent);
+          }
           return chunk;
-        })
-        .pipe(file.openWrite(mode: resumed ? FileMode.append : FileMode.write));
+        }),
+      );
+    } finally {
+      await sink.close();
+    }
   } on TimeoutException {
     throw const UpdateException('下载中断，请重试');
   } on IOException {
@@ -139,7 +159,7 @@ Future<void> _fetchApk(
 }
 
 Future<String> _fetchLatest(HttpClient client) async {
-  final request = await client.getUrl(_latest);
+  final request = await client.getUrl(_latest).timeout(_checkConnectTimeout);
   request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
   final response = await request.close();
   return switch (response.statusCode) {

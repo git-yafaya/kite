@@ -116,4 +116,115 @@ void main() {
     addTearDown(api.close);
     expect(await api.logs().toList(), [(level: LogLevel.info, message: 'one')]);
   });
+
+  test('本机控制请求复用长连接，并对特殊标签正确编码', () async {
+    final ports = <int>{};
+    final paths = <String>[];
+    final local = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => local.close(force: true));
+    local.listen((request) async {
+      ports.add(request.connectionInfo!.remotePort);
+      paths.add('${request.method} ${request.uri.path}');
+      await request.drain<void>();
+      if (request.uri.path.endsWith('/delay')) {
+        request.response.write('{"delay":18}');
+      } else {
+        request.response.statusCode = HttpStatus.noContent;
+      }
+      await request.response.close();
+    });
+    final client = ClashApi(address: '127.0.0.1:${local.port}', secret: 's');
+    addTearDown(client.close);
+
+    await client.setMode('Rule');
+    await client.select('proxy', 'a/b#1');
+    expect(await client.delay('a/b#1'), 18);
+    expect(ports, hasLength(1));
+    expect(paths, [
+      'PATCH /configs',
+      'PUT /proxies/proxy',
+      'GET /proxies/a%2Fb%231/delay',
+    ]);
+  });
+
+  test('大批量测延迟与日志流并存时，后续节点与切模式零排队阻塞', () async {
+    final slowGate = Completer<void>();
+    var slowArrived = 0;
+    final allSlowInFlight = Completer<void>();
+    final local = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => local.close(force: true));
+    local.listen((request) async {
+      await request.drain<void>();
+      final path = request.uri.path;
+      if (path == '/logs') {
+        request.response.bufferOutput = false;
+        request.response.write('{"type":"info","payload":"live"}\n');
+        await request.response.flush();
+        await slowGate.future;
+      } else if (path.contains('/slow-')) {
+        if (++slowArrived == 10 && !allSlowInFlight.isCompleted) {
+          allSlowInFlight.complete();
+        }
+        await slowGate.future;
+        request.response.statusCode = HttpStatus.gatewayTimeout;
+      } else if (path.endsWith('/delay')) {
+        request.response.write('{"delay":12}');
+      } else {
+        request.response.statusCode = HttpStatus.noContent;
+      }
+      await request.response.close();
+    });
+
+    final client = ClashApi(address: '127.0.0.1:${local.port}', secret: 's');
+    addTearDown(client.close);
+
+    final logReady = Completer<void>();
+    final sub = client.logs().listen((_) {
+      if (!logReady.isCompleted) logReady.complete();
+    });
+    addTearDown(sub.cancel);
+    await logReady.future;
+
+    // 先挂起 10 个慢节点（远超默认单主机 6 连接限制）。
+    final slows = [for (var i = 0; i < 10; i++) client.delay('slow-$i')];
+    await allSlowInFlight.future;
+
+    // 此时切节点、切模式和快节点探测都必须立即完成，不被慢请求阻塞。
+    await client.select('proxy', 'fast-0').timeout(const Duration(seconds: 1));
+    await client.setMode('Global').timeout(const Duration(seconds: 1));
+    final fastResults = await Future.wait([
+      for (var i = 0; i < 10; i++) client.delay('fast-$i'),
+    ]).timeout(const Duration(seconds: 1));
+    expect(fastResults, everyElement(12));
+
+    slowGate.complete();
+    expect(await Future.wait(slows), everyElement(isNull));
+  });
+
+  test('服务端测延迟挂死超过兜底限时时主动中止连接并返回 null', () async {
+    final closedOnServer = Completer<void>();
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(listener.close);
+    listener.listen((socket) {
+      socket.listen(
+        (_) {},
+        onDone: () {
+          if (!closedOnServer.isCompleted) closedOnServer.complete();
+        },
+      );
+    });
+    final client = ClashApi(
+      address: '127.0.0.1:${listener.port}',
+      secret: 's',
+      delayTimeout: const Duration(milliseconds: 40),
+      delayGrace: const Duration(milliseconds: 40),
+    );
+    addTearDown(client.close);
+
+    expect(
+      await client.delay('hung').timeout(const Duration(seconds: 1)),
+      isNull,
+    );
+    await closedOnServer.future.timeout(const Duration(seconds: 1));
+  });
 }

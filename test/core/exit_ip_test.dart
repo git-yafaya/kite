@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -37,5 +38,32 @@ void main() {
         'basic ${base64.encode(utf8.encode('n1:a-b_c=='))}'.toLowerCase(),
       ),
     );
+  });
+
+  test('代理隧道握手卡住时按连接超时快速返回 null 并断开套接字', () async {
+    final disconnected = Completer<void>();
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((socket) {
+      // 模拟失效节点：接受本机连接但迟迟无法连上远端，不回 200 Connection established。
+      socket.listen(
+        (_) {},
+        onDone: () {
+          if (!disconnected.isCompleted) disconnected.complete();
+        },
+      );
+    });
+    final watch = Stopwatch()..start();
+    final exit = await fetchExitIp(
+      proxyPort: server.port,
+      user: 'dead-node',
+      password: 'secret',
+      connectTimeout: const Duration(milliseconds: 60),
+      responseTimeout: const Duration(seconds: 5),
+    );
+    watch.stop();
+    expect(exit, isNull);
+    expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
+    await disconnected.future.timeout(const Duration(seconds: 1));
   });
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kite/core/release_client.dart';
 
@@ -122,6 +125,80 @@ void main() {
         throwsA(isA<UpdateException>()),
       );
       expect(target.existsSync(), isFalse);
+    });
+
+    test('传输中途静默超时仍落盘已收字节并关闭句柄，重试可无缝续传且进度去重', () async {
+      // 200 字节正文：每 1 字节仅为 0.5%，连续两块落入同一整数百分比时不应重复通知。
+      final payload = 'a' * 100 + 'b' * 100;
+      final payloadDigest = '${sha256.convert(utf8.encode(payload))}';
+      final stallServer = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(() => stallServer.close(force: true));
+      final stall = Completer<void>();
+      addTearDown(() {
+        if (!stall.isCompleted) stall.complete();
+      });
+      var attempt = 0;
+      final seenRanges = <String?>[];
+      stallServer.listen((request) async {
+        seenRanges.add(request.headers.value('range'));
+        request.response.bufferOutput = false;
+        if (++attempt == 1) {
+          request.response.contentLength = payload.length;
+          request.response.write(payload.substring(0, 100));
+          await request.response.flush();
+          await stall.future;
+        } else {
+          request.response
+            ..statusCode = HttpStatus.partialContent
+            ..contentLength = 100;
+          // 先分两次各发 1 字节（总进度 101/200=50%，102/200=51%），再发两个 0.5% 块。
+          request.response.write('b');
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          request.response.write('b');
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          request.response.write('b');
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          request.response.write(payload.substring(103));
+          await request.response.close();
+        }
+      });
+
+      final customRelease = (
+        version: '9.9.9-stall.$pid',
+        apk: Uri.http('127.0.0.1:${stallServer.port}', '/file'),
+        size: payload.length,
+        digest: payloadDigest,
+        notice: '',
+      );
+      final customFile = File(
+        '${Directory.systemTemp.path}/kite-9.9.9-stall.$pid.apk',
+      );
+      addTearDown(() {
+        if (customFile.existsSync()) customFile.deleteSync();
+      });
+
+      await expectLater(
+        downloadRelease(
+          customRelease,
+          (_) {},
+          idleTimeout: const Duration(milliseconds: 60),
+        ),
+        throwsA(isA<UpdateException>()),
+      );
+      expect(customFile.lengthSync(), 100);
+
+      final progress = <int>[];
+      final done = await downloadRelease(customRelease, progress.add);
+      expect(done.readAsStringSync(), payload);
+      expect(seenRanges, [null, 'bytes=100-']);
+      // 101->50%, 102->51%, 103->51%(去重跳过), 200->100%。
+      expect(progress, [50, 51, 100]);
     });
   });
 }

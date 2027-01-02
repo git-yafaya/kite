@@ -2,13 +2,24 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+const _connectTimeout = Duration(seconds: 10);
+const _idleTimeout = Duration(seconds: 5);
 const _timeout = Duration(seconds: 20);
+final _gzipEnd = Uint8List.fromList(gzip.encode(const [0]));
 
-Future<String> fetchSubscription(Uri url) async {
-  final client = HttpClient()..autoUncompress = false;
+Future<String> fetchSubscription(
+  Uri url, {
+  Duration connectTimeout = _connectTimeout,
+  Duration timeout = _timeout,
+}) async {
+  final client = HttpClient()
+    ..autoUncompress = false
+    ..connectionTimeout = connectTimeout
+    ..idleTimeout = _idleTimeout;
   try {
-    return await _download(client, url).timeout(_timeout);
+    return await _download(client, url).timeout(timeout);
   } on TimeoutException {
     throw const SubscriptionException('连接超时');
   } on SocketException {
@@ -38,7 +49,7 @@ Future<String> _download(HttpClient client, Uri url) async {
   try {
     if (response.compressionState !=
         HttpClientResponseCompressionState.compressed) {
-      return await utf8.decodeStream(response.cast<List<int>>());
+      return await utf8.decodeStream(response);
     }
     final text = await utf8.decodeStream(
       gzip.decoder.bind(_withGzipEnd(response)),
@@ -54,7 +65,7 @@ Future<String> _download(HttpClient client, Uri url) async {
 // 确认解码器读到了末尾。零字节不属于 base64 正文，也不会和换行混淆。
 Stream<List<int>> _withGzipEnd(Stream<List<int>> response) async* {
   yield* response;
-  yield gzip.encode(const [0]);
+  yield _gzipEnd;
 }
 
 class SubscriptionException implements Exception {
