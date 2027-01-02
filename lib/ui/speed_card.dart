@@ -205,8 +205,8 @@ class _SpeedPainter extends CustomPainter {
 
     final downCurve = curve((item) => item.down);
     final area = Path.from(downCurve)
-      ..lineTo(chartWidth, size.height)
-      ..lineTo(0, size.height)
+      ..lineTo(chartWidth, bottom)
+      ..lineTo(0, bottom)
       ..close();
     Paint line(Color color, double width) => Paint()
       ..color = color
@@ -230,7 +230,9 @@ class _SpeedPainter extends CustomPainter {
               down.withValues(alpha: 0.22),
               down.withValues(alpha: 0.01),
             ],
-          ).createShader(Rect.fromLTWH(0, _topPad, chartWidth, size.height)),
+          ).createShader(
+            Rect.fromLTWH(0, _topPad, chartWidth, bottom - _topPad),
+          ),
       )
       ..drawPath(curve((item) => item.up), line(up, 1.5))
       ..drawPath(downCurve, line(down, 2.2))

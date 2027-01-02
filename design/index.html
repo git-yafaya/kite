@@ -741,7 +741,7 @@ function renderSpeed() {
   $('downTotal').textContent = '共 ' + size(state.total.down); $('upTotal').textContent = '共 ' + size(state.total.up);
   $('peakLabel').textContent = data.length ? `峰值 ${size(peak)}/s` : '';
   $('downLine').setAttribute('d', curve('down')); $('upLine').setAttribute('d', curve('up'));
-  $('area').setAttribute('d', curve('down') + `L${W} ${H}L0 ${H}Z`);
+  $('area').setAttribute('d', curve('down') + `L${W} ${base}L0 ${base}Z`);
   const lastY = yOf('down', N - 1);
   ['downHalo', 'downRing', 'downDot'].forEach(id => { $(id).setAttribute('cx', W); $(id).setAttribute('cy', lastY); });
 }
