@@ -49,4 +49,61 @@ void main() {
       ],
     );
   });
+
+  test('真实 sing-box v1.14.12 嗅探前分级规则与各类取反子句零误判', () {
+    final cases = <(String, DirectReason)>[
+      // 1. 嗅探前/后用户指定直连（含排除更具体的代理子域名、多个代理 IP/域名、域名包含 invert 单词等）
+      (
+        'domain_suffix=a.com ip_cidr=8.8.4.4/32 clash_mode=Rule => route(direct)',
+        DirectReason.siteRule,
+      ),
+      (
+        'domain_suffix=example.com ip_cidr=2001:db8::1/128 clash_mode=Rule && !(ip_cidr=[192.168.1.2/32 1.2.3.4/32]) && !(domain_suffix=[www.example.com a.cn]) => route(direct)',
+        DirectReason.siteRule,
+      ),
+      (
+        'domain_suffix=direct.example.com clash_mode=Rule => route(direct)',
+        DirectReason.siteRule,
+      ),
+      ('domain_suffix=invert.com clash_mode=Rule', DirectReason.siteRule),
+      ('ip_cidr=2001:db8::1/128 clash_mode=Rule', DirectReason.siteRule),
+      // 2. 嗅探前局域网直连（含排除代理 IP 与代理域名，绝不被 !(ip_cidr=...) / !(domain_suffix=...) 误判为 siteRule）
+      ('ip_is_private=true clash_mode=Rule => route(direct)', DirectReason.lan),
+      (
+        'ip_is_private=true clash_mode=Rule && !(ip_cidr=[192.168.1.2/32 1.2.3.4/32]) && !(domain_suffix=[www.example.com a.cn]) => route(direct)',
+        DirectReason.lan,
+      ),
+      (
+        'ip_is_private=true clash_mode=Rule && !(ip_cidr=192.168.1.2/32) && !(domain_suffix=[a.cn b.cn])',
+        DirectReason.lan,
+      ),
+      // 3. 嗅探前国内名单直连（含排除广告名单、代理 IP 与代理域名，以及 !field / invert 写法）
+      (
+        'clash_mode=Rule rule_set=[geosite-cn geoip-cn] => route(direct)',
+        DirectReason.china,
+      ),
+      (
+        'clash_mode=Rule rule_set=[geosite-cn geoip-cn] && !(rule_set=geosite-category-ads-all) && !(ip_cidr=[192.168.1.2/32 1.2.3.4/32]) && !(domain_suffix=[www.example.com a.cn]) => route(direct)',
+        DirectReason.china,
+      ),
+      (
+        'clash_mode=Rule && rule_set=[geosite-cn geoip-cn] && !ip_cidr=[1.2.3.4/32 5.6.7.8/32] && !domain_suffix=a.cn',
+        DirectReason.china,
+      ),
+      (
+        'clash_mode=Rule && rule_set=[geosite-cn geoip-cn] && domain_suffix=a.cn invert=true',
+        DirectReason.china,
+      ),
+      // 4. 直连模式（及仅含源地址或取反排除的场景）
+      ('clash_mode=Direct => route(direct)', DirectReason.mode),
+      ('source_ip_cidr=192.168.1.0/24 clash_mode=Direct', DirectReason.mode),
+    ];
+
+    for (final (index, (rule, expected)) in cases.indexed) {
+      final flow = FlowLog().update([
+        _delta('site-$index.example', 1, outbound: 'direct', rule: rule),
+      ]).single;
+      expect(flow.direct, expected, reason: rule);
+    }
+  });
 }

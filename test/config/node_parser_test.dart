@@ -85,6 +85,18 @@ void main() {
       expect(local.outbound['server'], 'fe80::1%wlan0');
     });
 
+    test('支持 alpn、insecure=true 与 obfs=none', () {
+      final node = parseShareLink(
+        'hy2://a@example.com:443?alpn=h3,h2&insecure=true&obfs=none',
+      );
+      expect(node.outbound.containsKey('obfs'), isFalse);
+      expect(node.outbound['tls'], {
+        'enabled': true,
+        'insecure': true,
+        'alpn': ['h3', 'h2'],
+      });
+    });
+
     for (final link in [
       'trojan://a@example.com:443',
       'hy2://a@example.com?mport=1-2-3',
@@ -94,6 +106,8 @@ void main() {
       'hy2://a@example.com:443,',
       'hy2://a@example.com?obfs=unknown',
       'hy2://a@example.com?obfs=gecko',
+      'hy2://a@example.com?insecure=2',
+      'hy2://a@example.com?alpn=h3,',
       'hy2://a@example.com?pinSHA256=deadbeef',
       'hy2://a@example.com?ech=AAAA',
       'hy2://%zz@example.com',
@@ -131,6 +145,46 @@ void main() {
       });
     });
 
+    test('支持 ?ed=N 0-RTT 早期数据、扩展指纹与空可选参数', () {
+      final early = parseShareLink(
+        '$base?security=tls&type=ws&fp=chrome_pq&alpn=http%2F1.1'
+        '&path=%2Fws%3Fed%3D2048#0rtt',
+      );
+      expect(early.name, '0rtt');
+      expect(early.outbound['tls'], {
+        'enabled': true,
+        'alpn': ['http/1.1'],
+        'utls': {'enabled': true, 'fingerprint': 'chrome_pq'},
+      });
+      expect(early.outbound['transport'], {
+        'type': 'ws',
+        'path': '/ws',
+        'max_early_data': 2048,
+        'early_data_header_name': 'Sec-WebSocket-Protocol',
+      });
+
+      final rootEarly = parseShareLink(
+        '$base?security=tls&type=ws&sni=&host=&fp=&alpn=&path=%2F%3Fed%3D2560',
+      );
+      expect(rootEarly.outbound['tls'], {'enabled': true});
+      expect(rootEarly.outbound['transport'], {
+        'type': 'ws',
+        'path': '/',
+        'max_early_data': 2560,
+        'early_data_header_name': 'Sec-WebSocket-Protocol',
+      });
+
+      final bareEarly = parseShareLink(
+        '$base?security=tls&type=ws&path=%3Fed%3D1',
+      );
+      expect(bareEarly.outbound['transport'], {
+        'type': 'ws',
+        'path': '/',
+        'max_early_data': 1,
+        'early_data_header_name': 'Sec-WebSocket-Protocol',
+      });
+    });
+
     for (final link in [
       '$base?type=ws',
       '$base?security=tls',
@@ -139,7 +193,13 @@ void main() {
       '$base?security=tls&type=ws&flow=xtls-rprx-vision',
       '$base?security=tls&type=ws&encryption=mlkem768x25519plus',
       '$base?security=tls&type=ws&fp=netscape',
-      '$base?security=tls&type=ws&path=%2Fa%3Fed%3D2048',
+      '$base?security=tls&type=ws&alpn=h2',
+      '$base?security=tls&type=ws&alpn=h2,http/1.1',
+      '$base?security=tls&type=ws&path=%2Fws%3Fed%3D0',
+      '$base?security=tls&type=ws&path=%2Fws%3Fed%3D65536',
+      '$base?security=tls&type=ws&path=%2Fws%3Fed%3Dabc',
+      '$base?security=tls&type=ws&path=%2Fws%3Ffoo%3D1',
+      '$base?security=tls&type=ws&path=%2Fws%3Fed%3D2048%26foo%3D1',
       '$base?security=tls&type=ws&pbk=x',
       'vless://example.com:443?security=tls&type=ws',
       'vless://a@example.com:1-2?security=tls&type=ws',

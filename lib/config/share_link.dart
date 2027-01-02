@@ -15,10 +15,16 @@ const _vlessParams = {
   'sni',
   'host',
   'path',
+  'alpn',
 };
 
-/// 内核认识的 uTLS 指纹. 写错一个会让整份配置加载失败, 所以提前拒绝.
+/// 内核认识的 uTLS 指纹 (与 sing-box option/tls.go OutboundUTLSOptions 一致).
 const _fingerprints = {
+  'chrome_psk',
+  'chrome_psk_shuffle',
+  'chrome_padding_psk_shuffle',
+  'chrome_pq',
+  'chrome_pq_psk',
   'chrome',
   'firefox',
   'edge',
@@ -30,6 +36,10 @@ const _fingerprints = {
   'random',
   'randomized',
 };
+
+const _wsEarlyDataHeader = 'Sec-WebSocket-Protocol';
+const _maxEarlyData = 65535;
+final _digits = RegExp(r'^\d+$');
 
 // Uri.parse 不认 "443,5000-6000" 这种多端口写法, 所以自己拆.
 final _pattern = RegExp(
@@ -89,19 +99,32 @@ Map<String, dynamic> _hysteria2(_Link link) {
   for (final param in _unsupportedHysteria2Params) {
     if (params.containsKey(param)) throw FormatException('不支持链接参数 $param');
   }
+  final insecure = switch (params['insecure']) {
+    null || '' || '0' || 'false' => false,
+    '1' || 'true' => true,
+    final value => throw FormatException('不支持 insecure=$value'),
+  };
+  final obfs = params['obfs'];
+  final alpn = _parseAlpn(params['alpn']);
   return Hysteria2Fields(
     server: link.host,
     // mport 是端口跳跃范围. 内核有了 server_ports 就不再用单个端口.
     ports: params['mport'] ?? link.ports,
     password: link.user,
     sni: params['sni'] ?? '',
-    insecure: params['insecure'] == '1',
-    obfs: parseObfs(params['obfs'] ?? ''),
+    insecure: insecure,
+    obfs: parseObfs(obfs == 'none' ? '' : (obfs ?? '')),
     obfsPassword: params['obfs-password'] ?? '',
-  ).applyTo(const {});
+  ).applyTo(
+    alpn.isEmpty
+        ? const {}
+        : {
+            'tls': {'alpn': alpn},
+          },
+  );
 }
 
-/// 只支持 TLS + WebSocket.
+/// 只支持 TLS + WebSocket (含 ?ed=N 0-RTT 早期数据).
 Map<String, dynamic> _vless(_Link link) {
   final params = link.params;
   for (final param in params.keys) {
@@ -123,12 +146,23 @@ Map<String, dynamic> _vless(_Link link) {
 
   if (link.user.isEmpty) throw const FormatException('vless 链接缺少 UUID');
   final port = parsePort(link.ports);
-  final path = params['path'] ?? '/';
-  // path 里的 ?ed= 表示早期数据, 要换另一种配置才能连上.
-  if (path.contains('?')) throw const FormatException('不支持 vless 的早期数据');
-  final fingerprint = params['fp'];
-  if (fingerprint != null && !_fingerprints.contains(fingerprint)) {
-    throw FormatException('不支持 vless 的 fp=$fingerprint');
+  final (:path, :maxEarlyData) = _parseVlessPath(params['path'] ?? '/');
+  final sni = switch (params['sni']) {
+    null || '' => null,
+    final value => value,
+  };
+  final host = switch (params['host']) {
+    null || '' => null,
+    final value => value,
+  };
+  final fingerprint = switch (params['fp']) {
+    null || '' => null,
+    final value when _fingerprints.contains(value) => value,
+    final value => throw FormatException('不支持 vless 的 fp=$value'),
+  };
+  final alpn = _parseAlpn(params['alpn']);
+  if (alpn.any((protocol) => protocol != 'http/1.1')) {
+    throw FormatException('不支持 vless ws 的 alpn=${params['alpn']}');
   }
 
   return {
@@ -138,14 +172,46 @@ Map<String, dynamic> _vless(_Link link) {
     'uuid': link.user,
     'tls': {
       'enabled': true,
-      'server_name': ?params['sni'],
+      'server_name': ?sni,
+      if (alpn.isNotEmpty) 'alpn': alpn,
       if (fingerprint != null)
         'utls': {'enabled': true, 'fingerprint': fingerprint},
     },
     'transport': {
       'type': 'ws',
       'path': path,
-      if (params['host'] case final host?) 'headers': {'Host': host},
+      if (host != null) 'headers': {'Host': host},
+      if (maxEarlyData != null) ...{
+        'max_early_data': maxEarlyData,
+        'early_data_header_name': _wsEarlyDataHeader,
+      },
     },
   };
+}
+
+List<String> _parseAlpn(String? raw) {
+  if (raw == null || raw.isEmpty) return const [];
+  final items = [for (final part in raw.split(',')) part.trim()];
+  if (items.any((item) => item.isEmpty)) {
+    throw FormatException('不支持 alpn=$raw');
+  }
+  return items;
+}
+
+({String path, int? maxEarlyData}) _parseVlessPath(String rawPath) {
+  final question = rawPath.indexOf('?');
+  if (question < 0) {
+    return (path: rawPath.isEmpty ? '/' : rawPath, maxEarlyData: null);
+  }
+  final cleanPath = question == 0 ? '/' : rawPath.substring(0, question);
+  final query = rawPath.substring(question + 1);
+  if (!query.startsWith('ed=') || query.contains('&') || query.contains('?')) {
+    throw FormatException('不支持 vless path 参数 $query');
+  }
+  final edText = query.substring(3);
+  final ed = _digits.hasMatch(edText) ? int.tryParse(edText) : null;
+  if (ed == null || ed < 1 || ed > _maxEarlyData) {
+    throw FormatException('vless 早期数据 ed 应为 1 到 $_maxEarlyData 的整数');
+  }
+  return (path: cleanPath, maxEarlyData: ed);
 }

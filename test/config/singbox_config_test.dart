@@ -48,11 +48,19 @@ void main() {
     );
     for (final rules in [config['route']['rules'], config['dns']['rules']]) {
       final list = rules as List;
-      final modes = list.lastIndexWhere(
-        (r) => {'Global', 'Direct'}.contains(r['clash_mode']),
+      final directIndex = list.indexWhere((r) => r['clash_mode'] == 'Direct');
+      final firstRuleMode = list.indexWhere((r) => r['clash_mode'] == 'Rule');
+      final globalIndex = list.indexWhere((r) => r['clash_mode'] == 'Global');
+      final fallbackRuleSet = list.indexWhere(
+        (r) => r.containsKey('rule_set') && r['clash_mode'] == null,
       );
-      final ruleSet = list.indexWhere((r) => r.containsKey('rule_set'));
-      expect(modes, lessThan(ruleSet));
+      expect(directIndex, greaterThanOrEqualTo(0));
+      expect(directIndex, lessThan(firstRuleMode));
+      expect(globalIndex, greaterThanOrEqualTo(0));
+      if (fallbackRuleSet >= 0) {
+        expect(directIndex, lessThan(fallbackRuleSet));
+        expect(globalIndex, lessThan(fallbackRuleSet));
+      }
     }
     // 三种模式都要在规则里出现, 否则内核不认, 切换会被忽略.
     expect(
@@ -121,7 +129,9 @@ void main() {
       ],
     );
     final routes = config['route']['rules'] as List;
-    final custom = routes.where((r) => r['clash_mode'] == 'Rule').toList();
+    final sniffIndex = routes.indexWhere((r) => r['action'] == 'sniff');
+    final postSniff = routes.sublist(sniffIndex + 1);
+    final custom = postSniff.where((r) => r['clash_mode'] == 'Rule').toList();
     expect(custom, [
       {
         'clash_mode': 'Rule',
@@ -141,8 +151,8 @@ void main() {
       },
     ]);
     expect(
-      routes.indexOf(custom.last),
-      lessThan(routes.indexWhere((r) => r['ip_is_private'] == true)),
+      postSniff.indexOf(custom.last),
+      lessThan(postSniff.indexWhere((r) => r['ip_is_private'] == true)),
     );
 
     final dns = config['dns']['rules'] as List;
@@ -157,7 +167,7 @@ void main() {
     expect(dns.last['rule_set'], isNotNull);
   });
 
-  test('国内、局域网及指定直连目标在嗅探前直连, 代理规则和广告拦截优先', () {
+  test('嗅探前按 自定义直连 -> 局域网 -> 国内 三级快路径直连, 代理规则和广告拦截优先', () {
     Map<String, dynamic> config(
       List<SiteRule> sites, {
       bool blockAds = false,
@@ -170,64 +180,120 @@ void main() {
       siteRules: sites,
       blockAds: blockAds,
     );
-    Map<String, dynamic> early(Map<String, dynamic> config) {
-      final rules = config['route']['rules'] as List;
-      final index = rules.indexWhere((r) => r['type'] == 'logical');
+    List<Map<String, dynamic>> earlyRules(Map<String, dynamic> config) {
+      final rules = (config['route']['rules'] as List)
+          .cast<Map<String, dynamic>>();
+      final directModeIndex = rules.indexWhere(
+        (r) => r['clash_mode'] == 'Direct',
+      );
       final sniffIndex = rules.indexWhere((r) => r['action'] == 'sniff');
-      expect(index, lessThan(sniffIndex));
       expect(rules[sniffIndex], {'action': 'sniff', 'timeout': '100ms'});
       expect(
         rules.indexWhere((r) => r['port'] == 53),
-        lessThan(index),
+        lessThan(directModeIndex),
         reason: '直接发给国内 DNS 的查询仍要拦下',
       );
-      return rules[index];
+      expect(directModeIndex, lessThan(sniffIndex));
+      return rules.sublist(directModeIndex + 1, sniffIndex);
     }
 
+    // 无代理排除项与广告拦截时，三级快路径均为零逻辑嵌套的扁平 DefaultRule。
     final plain = config(const [
       SiteRule(site: 'a.com', direct: true),
       SiteRule(site: '8.8.4.4', direct: true),
     ]);
-    expect(early(plain), {
-      'type': 'logical',
-      'mode': 'and',
-      'rules': [
-        {'clash_mode': 'Rule'},
-        {
-          'type': 'logical',
-          'mode': 'or',
-          'rules': [
-            {
-              'rule_set': ['geosite-cn', 'geoip-cn'],
-            },
-            {
-              'ip_is_private': true,
-              'ip_cidr': ['8.8.4.4/32'],
-              'domain_suffix': ['a.com'],
-            },
-          ],
-        },
-      ],
-      'outbound': directTag,
-    });
+    expect(earlyRules(plain), [
+      {
+        'clash_mode': 'Rule',
+        'ip_cidr': ['8.8.4.4/32'],
+        'domain_suffix': ['a.com'],
+        'outbound': directTag,
+      },
+      {'clash_mode': 'Rule', 'ip_is_private': true, 'outbound': directTag},
+      {
+        'clash_mode': 'Rule',
+        'rule_set': ['geosite-cn', 'geoip-cn'],
+        'outbound': directTag,
+      },
+    ]);
     expect(plain['dns']['reverse_mapping'], isTrue);
 
+    // 只有代理规则与开启广告拦截时：无第 1 级自定义直连，局域网与国内分级排除代理，国内额外排除广告名单。
     final proxied = config(const [
       SiteRule(site: 'a.cn', direct: false),
       SiteRule(site: '1.2.3.4', direct: false),
     ], blockAds: true);
-    expect((early(proxied)['rules'] as List).skip(2), [
-      {'rule_set': 'geosite-category-ads-all', 'invert': true},
+    expect(earlyRules(proxied), [
       {
-        'ip_cidr': ['1.2.3.4/32'],
-        'invert': true,
+        'type': 'logical',
+        'mode': 'and',
+        'rules': [
+          {'clash_mode': 'Rule', 'ip_is_private': true},
+          {
+            'ip_cidr': ['1.2.3.4/32'],
+            'invert': true,
+          },
+          {
+            'domain_suffix': ['a.cn'],
+            'invert': true,
+          },
+        ],
+        'outbound': directTag,
       },
       {
-        'domain_suffix': ['a.cn'],
-        'invert': true,
+        'type': 'logical',
+        'mode': 'and',
+        'rules': [
+          {
+            'clash_mode': 'Rule',
+            'rule_set': ['geosite-cn', 'geoip-cn'],
+          },
+          {'rule_set': 'geosite-category-ads-all', 'invert': true},
+          {
+            'ip_cidr': ['1.2.3.4/32'],
+            'invert': true,
+          },
+          {
+            'domain_suffix': ['a.cn'],
+            'invert': true,
+          },
+        ],
+        'outbound': directTag,
       },
     ]);
     expect(proxied['dns']['reverse_mapping'], isTrue);
+
+    // 父域名直连 + 子域名代理：第 1 级必须排除更具体的代理子域名，且不被广告名单拦截。
+    final subProxy = config(const [
+      SiteRule(site: 'example.com', direct: true),
+      SiteRule(site: 'www.example.com', direct: false),
+    ], blockAds: true);
+    expect(earlyRules(subProxy).first, {
+      'type': 'logical',
+      'mode': 'and',
+      'rules': [
+        {
+          'clash_mode': 'Rule',
+          'domain_suffix': ['example.com'],
+        },
+        {
+          'domain_suffix': ['www.example.com'],
+          'invert': true,
+        },
+      ],
+      'outbound': directTag,
+    });
+
+    // 父域名代理 + 子域名直连：第 1 级不排除父域名，让更具体的直连子域名零等待直连。
+    final subDirect = config(const [
+      SiteRule(site: 'example.com', direct: false),
+      SiteRule(site: 'direct.example.com', direct: true),
+    ]);
+    expect(earlyRules(subDirect).first, {
+      'clash_mode': 'Rule',
+      'domain_suffix': ['direct.example.com'],
+      'outbound': directTag,
+    });
   });
 
   test('DNS 开启持久化缓存、乐观缓存与合理超时, 不使用 1.14 已废弃字段', () {
@@ -280,9 +346,9 @@ void main() {
     final plain = config(const [ipv4]);
     expect(plain['inbounds'][0]['address'], ['172.19.0.1/30']);
     expect(
-      (plain['route']['rules'] as List).where((r) => r['type'] == 'logical'),
-      hasLength(1),
-      reason: '只剩国内地址提前直连的那条',
+      (plain['route']['rules'] as List).where((r) => r['action'] == 'reject'),
+      isEmpty,
+      reason: '未配置 IPv6 网址时不添加公网 IPv6 拒绝规则',
     );
 
     final custom = config(const [
@@ -325,7 +391,10 @@ void main() {
       siteRules: const [SiteRule(site: '::ffff:c000:201', direct: false)],
     );
     final rules = config['route']['rules'] as List;
-    final rule = rules.singleWhere((r) => r['clash_mode'] == 'Rule');
+    final sniffIndex = rules.indexWhere((r) => r['action'] == 'sniff');
+    final rule = rules
+        .sublist(sniffIndex + 1)
+        .singleWhere((r) => r['clash_mode'] == 'Rule');
     expect(rule['ip_cidr'], '192.0.2.1/32');
     expect(rule['outbound'], proxyTag);
     expect(
@@ -435,6 +504,8 @@ void main() {
     );
     final ids = [for (final node in nodes) node.id];
     expect(config['dns']['timeout'], '5s');
+    expect(config['dns']['cache_capacity'], 4096);
+    expect(config['dns']['optimistic'], {'enabled': true, 'timeout': '1d'});
     expect([for (final item in config['inbounds']) item['type']], ['mixed']);
     expect([for (final out in config['outbounds']) out['tag']], ids);
     expect(config['route'].containsKey('rule_set'), isFalse);

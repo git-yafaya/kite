@@ -167,7 +167,7 @@ Map<String, dynamic> buildConfig({
         if (ipv6Sites.isNotEmpty) _rejectPublicIPv6(ipv6Sites),
         {'port': 53, 'action': 'hijack-dns'},
         {'clash_mode': directMode, 'outbound': directTag},
-        _directBeforeSniff(ruleMode, sites, blockAds: blockAds),
+        ..._directBeforeSniff(ruleMode, sites, blockAds: blockAds),
         {'action': 'sniff', 'timeout': _sniffTimeout},
         {'protocol': 'dns', 'action': 'hijack-dns'},
         for (final rule in sites)
@@ -209,10 +209,11 @@ Map<String, dynamic> buildConfig({
   };
 }
 
-/// 国内、局域网及用户指定直连的目标在 sniff 之前就直连. sniff 要先替服务器接受连接才能读到数据,
-/// 连不通的服务器也会显示已连上, 同时连几台服务器再挑最快的应用会挑错, 然后一直等. 配合 reverse_mapping
-/// 让国内域名与直连域名（含海外 Anycast / 双线 CDN）也提前直连, 指定走代理或需拦截广告的目标照旧处理.
-Map<String, dynamic> _directBeforeSniff(
+/// 国内、局域网及用户指定直连的目标在 sniff 之前按评估成本从低到高分级直连, 同时让每条规则的
+/// Rule.String() 与流量去向归因一一对应. sniff 要先替服务器接受连接才能读到数据, 连不通的服务器也会显示已连上,
+/// 同时连几台服务器再挑最快的应用会挑错, 然后一直等. 配合 reverse_mapping 让国内域名与直连域名（含海外 Anycast /
+/// 双线 CDN）也提前直连, 指定走代理或需拦截广告的目标照旧处理.
+List<Map<String, dynamic>> _directBeforeSniff(
   String ruleMode,
   List<SiteRule> sites, {
   required bool blockAds,
@@ -235,31 +236,62 @@ Map<String, dynamic> _directBeforeSniff(
     for (final rule in sites)
       if (!rule.direct && !isIp(rule.site)) rule.site,
   ];
+  // 更具体的代理子域名（或指定直连 IP 时的代理域名）不能在嗅探前被上层直连规则提前放行。
+  final overridingProxiedDomains = [
+    for (final proxied in proxiedDomains)
+      if (directAddresses.isNotEmpty ||
+          directDomains.any((direct) => proxied.endsWith('.$direct')))
+        proxied,
+  ];
+
+  return [
+    if (directAddresses.isNotEmpty || directDomains.isNotEmpty)
+      _directRule(
+        {
+          'clash_mode': ruleMode,
+          if (directAddresses.isNotEmpty) 'ip_cidr': directAddresses,
+          if (directDomains.isNotEmpty) 'domain_suffix': directDomains,
+        },
+        excludeAddresses: directDomains.isNotEmpty
+            ? proxiedAddresses
+            : const [],
+        excludeDomains: overridingProxiedDomains,
+      ),
+    _directRule(
+      {'clash_mode': ruleMode, 'ip_is_private': true},
+      excludeAddresses: proxiedAddresses,
+      excludeDomains: proxiedDomains,
+    ),
+    _directRule(
+      {
+        'clash_mode': ruleMode,
+        'rule_set': [_geositeCn, _geoipCn],
+      },
+      excludeAds: blockAds,
+      excludeAddresses: proxiedAddresses,
+      excludeDomains: proxiedDomains,
+    ),
+  ];
+}
+
+Map<String, dynamic> _directRule(
+  Map<String, dynamic> match, {
+  bool excludeAds = false,
+  List<String> excludeAddresses = const [],
+  List<String> excludeDomains = const [],
+}) {
+  final exclusions = [
+    if (excludeAds) {'rule_set': _geositeAds, 'invert': true},
+    if (excludeAddresses.isNotEmpty)
+      {'ip_cidr': excludeAddresses, 'invert': true},
+    if (excludeDomains.isNotEmpty)
+      {'domain_suffix': excludeDomains, 'invert': true},
+  ];
+  if (exclusions.isEmpty) return {...match, 'outbound': directTag};
   return {
     'type': 'logical',
     'mode': 'and',
-    'rules': [
-      {'clash_mode': ruleMode},
-      {
-        'type': 'logical',
-        'mode': 'or',
-        'rules': [
-          {
-            'rule_set': [_geositeCn, _geoipCn],
-          },
-          {
-            'ip_is_private': true,
-            if (directAddresses.isNotEmpty) 'ip_cidr': directAddresses,
-            if (directDomains.isNotEmpty) 'domain_suffix': directDomains,
-          },
-        ],
-      },
-      if (blockAds) {'rule_set': _geositeAds, 'invert': true},
-      if (proxiedAddresses.isNotEmpty)
-        {'ip_cidr': proxiedAddresses, 'invert': true},
-      if (proxiedDomains.isNotEmpty)
-        {'domain_suffix': proxiedDomains, 'invert': true},
-    ],
+    'rules': [match, ...exclusions],
     'outbound': directTag,
   };
 }
@@ -302,6 +334,8 @@ Map<String, dynamic> buildTestConfig({
     'servers': [_nodeDnsServer],
     'strategy': 'ipv4_only',
     'timeout': _dnsTimeout,
+    'cache_capacity': _dnsCacheCapacity,
+    'optimistic': {'enabled': true, 'timeout': _dnsOptimisticTimeout},
   },
   'inbounds': [_exitProxy(nodes, clashSecret)],
   'outbounds': _nodeOutbounds(nodes),
